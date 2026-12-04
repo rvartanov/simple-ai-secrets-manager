@@ -66,8 +66,40 @@ def setup_page(notice="",lang="en"):
 def service_credential(name,limit):
     root=os.environ.get("CREDENTIALS_DIRECTORY")
     if not root:return None
-    try:return read_private(Path(root)/name,limit)
+    if name not in ("bootstrap","vault-master","devices"):raise ValueError()
+    directory=Path(root)
+    if not directory.is_absolute() or directory.parent!=Path("/run/credentials"):raise ValueError()
+    path=directory/name
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     except FileNotFoundError:return None
+    with os.fdopen(fd,"rb") as f:
+        m=os.fstat(f.fileno())
+        if not (stat.S_ISREG(m.st_mode) and m.st_uid in (0,os.geteuid()) and stat.S_IMODE(m.st_mode) in (0o400,0o440,0o600) and m.st_size<=limit):
+            raise OSError("Untrusted service credential")
+        data=f.read(limit+1)
+        if len(data)>limit:raise OSError("Oversize")
+        return data
+
+
+def device_list(path):
+    cred=os.environ.get("CREDENTIALS_DIRECTORY")
+    if cred and path==Path(cred)/"devices":
+        raw=service_credential("devices",4096)
+        if raw is None:raise OSError("Unavailable devices")
+    else:
+        raw=read_private(path,4096)
+    return raw.decode("ascii").split()
+
+
+def data_path(path):
+    p=path.absolute()
+    configured=os.environ.get("STATE_DIRECTORY")
+    if configured and p==Path(configured) and p.is_symlink() and p.lstat().st_uid==0:
+        actual=p.resolve()
+        if actual.parent==Path("/var/lib/private") and actual.name==p.name:
+            return actual
+    return p
 
 
 class LimitedServer(ThreadingHTTPServer):
@@ -131,7 +163,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None):
             if serve_host and host==[serve_host] and proto==["https"] and forwarded_host==[serve_host] and len(src)==1:
                 try:
                     peer=ipaddress.ip_address(src[0])
-                    devices={ipaddress.ip_address(line) for line in read_private(device_file,4096).decode("ascii").split()}
+                    devices={ipaddress.ip_address(line) for line in device_list(device_file)}
                 except (ValueError,OSError):return False
                 if peer in devices:
                     self.origin="https://"+serve_host
@@ -332,7 +364,8 @@ def main():
         parser.error("Use the exact Tailscale HTTPS authority ending in .ts.net.")
     os.umask(0o077)
     try:
-        human=Human(args.data.absolute())
+        directory=data_path(args.data)
+        human=Human(directory)
         if args.command=="init":
             if not sys.stdin.isatty():raise ValueError("Initialize from a private interactive terminal.")
             a=getpass.getpass("Kies een sterk beheerderswachtwoord: ")
@@ -347,11 +380,11 @@ def main():
             raise ValueError()
         if human.file.exists() or not (bootstrap and bootstrap["expires"]>time.time()): human.state()
         if args.trusted_device_file:
-            ips=read_private(args.trusted_device_file,4096).decode("ascii").split()
+            ips=device_list(args.trusted_device_file)
             if not ips or len(ips)>64:raise ValueError()
             for v in ips:ipaddress.ip_address(v)
         key=service_credential("vault-master",32)
-        with LimitedServer(("127.0.0.1",args.port),handler(Store(args.data.absolute(),master_key=key),human,args.port,args.trusted_serve_host,args.trusted_device_file,bootstrap)) as server:
+        with LimitedServer(("127.0.0.1",args.port),handler(Store(directory,master_key=key),human,args.port,args.trusted_serve_host,args.trusted_device_file,bootstrap)) as server:
             print(f"Secrets Service {DISPLAY_VERSION} listening on 127.0.0.1:{args.port}",flush=True)
             server.serve_forever()
     except KeyboardInterrupt:return
