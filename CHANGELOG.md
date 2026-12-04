@@ -4,6 +4,8 @@
 
 ## 0.0.1 beta
 
+- Reorganized the mobile-first UI into Vault, Agent tokens, Admin tokens, and Settings.
+
 - Added separate admin API tokens for regular-token management.
 
 - Initial Linux release: local operator login and folder-based secrets vault.
@@ -14,6 +16,8 @@
 ## Nederlands
 
 ### 0.0.1 bèta
+
+- Mobiele beheeromgeving heringedeeld in Kluis, Agenttokens, Beheerderstokens en Instellingen.
 
 - Aparte beheerderstokens toegevoegd om gewone tokens via de API te beheren.
 

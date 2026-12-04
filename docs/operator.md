@@ -43,3 +43,12 @@ By default the service keeps the vault master in an owner-private local file. A 
 The [security model](../SECURITY.md) explains what this does and does not protect.
 
 Operators can [manage regular tokens through the API](api.md) using a separate revocable admin token.
+
+### Find your way around
+
+- **Vault**: open or create a folder, then add or replace a named secret.
+- **Agent tokens**: see status, permissions and folder access, create a scoped token, or revoke one. The all-folders option is under **Advanced**.
+- **Admin tokens**: create or revoke credentials for the token-management API.
+- **Settings**: select English or Dutch, choose a theme, or sign out.
+
+The result page shows a new token once; use **Copy token** or select the value manually.

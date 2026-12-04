@@ -51,6 +51,8 @@ class Gateway(unittest.TestCase):
         cookie=h["Set-Cookie"].split(";",1)[0]
         self.assertIn("HttpOnly",h["Set-Cookie"]);self.assertIn("SameSite=Strict",h["Set-Cookie"])
         self.assertEqual(self.request("/")[0],303)
+        for view in ("agents","new","all","admins","admin-new","settings"):
+            self.assertEqual(self.request("/?view="+view)[0],303)
         def post(path,fields):
             status,headers,page=self.request("/",headers={"Cookie":cookie})
             csrf=re.search(r'name="csrf"\s+value="([^"]+)',page)[1]
@@ -81,7 +83,7 @@ class Gateway(unittest.TestCase):
         self.assertEqual(api("get","one")[0],403)
         self.assertEqual(post("/tokens",{**f,"scope":"all","confirm_all":"yes"})[0],200)
         self.assertTrue(any(x["all_folders"] for x in self.store.tokens()))
-        page=self.request("/",headers={"Cookie":cookie})[2]
+        page=self.request("/?view=new",headers={"Cookie":cookie})[2]
         self.assertRegex(page, r'<input type="checkbox" name="no_expiry" value="yes">')
         self.assertEqual(post("/tokens",{**f,"scope":"selected","folders":["one"],"ttl_hours":"","no_expiry":"invalid"})[0],400)
         self.assertEqual(post("/tokens",{**f,"scope":"selected","folders":["one"],"ttl_hours":""})[0],400)

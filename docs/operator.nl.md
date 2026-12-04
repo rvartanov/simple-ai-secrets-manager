@@ -43,3 +43,12 @@ Standaard bewaart de dienst de kluissleutel in een lokaal bestand dat alleen de 
 Het [beveiligingsmodel](../SECURITY.md#nederlands) legt uit wat dit wel en niet beschermt.
 
 Beheerders kunnen [gewone tokens via de API beheren](api.nl.md) met een apart, intrekbaar beheerderstoken.
+
+### Wegwijs in de interface
+
+- **Kluis**: open of maak een map en voeg een geheim toe of vervang het op naam.
+- **Agenttokens**: bekijk status, rechten en mappen, maak een token aan of trek het in. Onder **Geavanceerd** staat de optie voor alle mappen.
+- **Beheerderstokens**: maak of trek tokens in voor de tokenbeheer-API.
+- **Instellingen**: kies Nederlands of Engels, wijzig het thema of log uit.
+
+Op de resultaatpagina zie je een nieuw token eenmalig. Gebruik **Kopieer token** of selecteer de waarde handmatig.

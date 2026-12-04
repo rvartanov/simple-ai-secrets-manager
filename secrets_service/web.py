@@ -19,7 +19,7 @@ from urllib.parse import parse_qs,urlsplit
 from . import DISPLAY_VERSION
 from .auth import Human, read_private
 from .store import Store
-from .ui import render
+from .ui import VIEWS, render
 from .web_strings import EN as WEB_EN, text as translate
 
 
@@ -142,9 +142,9 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
             self.send_header("Referrer-Policy","same-origin")
-            self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+            self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
             self.send_header("Permissions-Policy","camera=(), microphone=(), geolocation=()")
-            for key,val in (other or {}).items(): self.send_header(key,val)
+            for key,val in (other.items() if isinstance(other,dict) else other or ()): self.send_header(key,val)
             self.end_headers();self.wfile.write(data)
 
         def json(self,code,data):
@@ -194,6 +194,10 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                 if base in ("nl","en"): return base
             return "en"
 
+        def theme(self):
+            cookie=self.cookies().get("sas_theme")
+            return cookie.value if cookie and cookie.value in ("light","dark") else "system"
+
         def login_page(self,notice=""):
             lang=self.language()
             return login_page(translate(notice,lang),lang)
@@ -220,17 +224,21 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             if any(len(v)!=1 for k,v in raw.items() if k not in list_fields):raise ValueError()
             return {k:v if k in list_fields else v[0] for k,v in raw.items()}
 
-        def overview(self,csrf,selected="",notice="",issued=None,status=200):
-            folders=store.folders()
-            if selected not in folders: selected=folders[0] if folders else ""
-            self.response(status,render(csrf,folders,selected,store.names(selected) if selected else [],
-                                        store.tokens(),admin_tokens=store.tokens(admin=True),notice=translate(notice,self.language()),issued=issued,lang=self.language()))
+        def overview(self,csrf,selected="",notice="",issued=None,status=200,view="vault"):
+            folders=store.folders() if view in ("vault","new","all") else []
+            if selected not in folders: selected=folders[0] if folders and view=="vault" else ""
+            self.response(status,render(csrf,folders,selected,store.names(selected) if view=="vault" and selected else [],
+                                        store.tokens() if view=="agents" else [],
+                                        admin_tokens=store.tokens(admin=True) if view=="admins" else [],
+                                        notice=translate(notice,self.language()),issued=issued,lang=self.language(),
+                                        view=view,theme=self.theme()))
 
         def do_GET(self):
             if not self.gate():
                 return self.response(403,self.login_page("Deze ingang is niet toegestaan."))
             u=urlsplit(self.path)
             assets={"/icon.png":("icon.png","image/png"),"/mascot.png":("mascot.png","image/png"),
+                    "/static/copy-issued.js":("copy-issued.js","text/javascript; charset=utf-8"),
                     "/style/tokens.css":("tokens.css","text/css; charset=utf-8"),"/style/base.css":("base.css","text/css; charset=utf-8")}
             if u.path in assets:
                 f,kind=assets[u.path]
@@ -247,7 +255,10 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                 csrf=human.csrf(self.session())
                 if not csrf:return self.response(303,b"","text/plain",{"Location":"/login"})
                 args=parse_qs(u.query,max_num_fields=3)
-                return self.overview(csrf,args.get("folder",[""])[0])
+                view=args.get("view",["vault"])[0]
+                if view not in VIEWS:
+                    return self.response(404,"Not found.","text/plain; charset=utf-8")
+                return self.overview(csrf,args.get("folder",[""])[0],view=view)
             except (ValueError,TypeError,KeyError,OSError):
                 return self.response(503,self.login_page("De kluis is tijdelijk niet beschikbaar."))
 
@@ -309,6 +320,8 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             if self.path.startswith("/api/v1/"):return self.api()
             if self.headers.get_all("Origin")!=[self.origin]:
                 return self.response(403,self.login_page("Open de beheerpagina opnieuw."))
+            return_view={"/tokens":"new","/admin-tokens":"admin-new","/admin-revoke":"admins",
+                         "/revoke":"agents","/appearance":"settings"}.get(self.path,"vault")
             try:
                 form=self.read_form("application/x-www-form-urlencoded",262_144,("folders",) if self.path=="/tokens" else ())
                 if self.path=="/setup":
@@ -333,6 +346,12 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     return self.response(403,self.login_page("Sessie of formulier is verlopen. Open de pagina opnieuw."))
                 selected=form.get("folder","")
                 issued=None
+                if self.path=="/appearance" and set(form)=={"lang","theme"} and form["lang"] in ("nl","en") and form["theme"] in ("system","light","dark"):
+                    secure="; Secure" if self.origin.startswith("https:") else ""
+                    # Two independent Set-Cookie fields cannot be folded into one.
+                    prefs=[("Set-Cookie",f"sas_{key}={form[key]}; Path=/; Max-Age=31536000; SameSite=Strict"+secure)
+                           for key in ("lang","theme")]
+                    return self.response(303,b"","text/plain",[("Location","/?view=settings"),*prefs])
                 if self.path=="/language" and set(form) in ({"lang"},{"lang","folder"}) and form["lang"] in ("nl","en"):
                     from urllib.parse import urlencode
                     location="/?"+urlencode({"folder":selected}) if selected in store.folders() else "/"
@@ -348,6 +367,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                 elif self.path=="/secrets" and set(form)=={"folder","name","value"}:
                     store.put(selected,form["name"],form["value"]);notice="Geheim opgeslagen."
                 elif self.path=="/tokens" and {"scope","label","access","ttl_hours"}<=set(form)<={"scope","label","access","ttl_hours","folders","confirm_all","no_expiry"}:
+                    return_view="all" if form["scope"]=="all" else "new"
                     folders=form.get("folders",[])
                     if form["scope"]=="all" and form.get("confirm_all")=="yes" and not folders:
                         scope="*"
@@ -373,10 +393,12 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     notice="Token ingetrokken."
                 else:
                     return self.response(404,"Niet gevonden.","text/plain; charset=utf-8")
-                return self.overview(csrf,selected,notice,issued)
+                view={"/tokens":"agents","/admin-tokens":"admins","/admin-revoke":"admins",
+                      "/revoke":"agents"}.get(self.path,"vault")
+                return self.overview(csrf,selected,notice,issued,view=view)
             except (ValueError,TypeError,KeyError):
                 csrf=human.csrf(self.session())
-                if csrf:return self.overview(csrf,"","Niet verwerkt. Controleer map, naam en looptijd.",status=400)
+                if csrf:return self.overview(csrf,"","Niet verwerkt. Controleer map, naam en looptijd.",status=400,view=return_view)
                 if self.path=="/setup" and setup_active():return self.response(400,self.setup_page("Controleer de invoer."))
                 return self.response(400,self.login_page("Ongeldige invoer."))
             except OSError:
