@@ -117,8 +117,9 @@ class LimitedServer(ThreadingHTTPServer):
         finally:self._slots.release()
 
 
-def handler(store,human,port,serve_host="",device_file=None,bootstrap=None):
+def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,private_tls_hosts=()):
     loop=f"127.0.0.1:{port}"
+    trusted=frozenset([*private_tls_hosts,*([serve_host] if serve_host else [])])
     changes=threading.RLock()
     setup_attempts={}
 
@@ -160,13 +161,14 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None):
                 self.origin="http://"+loop
                 self.peer="loopback"
                 return True
-            if serve_host and host==[serve_host] and proto==["https"] and forwarded_host==[serve_host] and len(src)==1:
+            if (len(host)==1 and host[0] in trusted and proto==["https"] and forwarded_host==host and len(src)==1
+                    and self.headers.get("Forwarded") is None and self.headers.get("X-Forwarded-Port") is None):
                 try:
                     peer=ipaddress.ip_address(src[0])
                     devices={ipaddress.ip_address(line) for line in device_list(device_file)}
                 except (ValueError,OSError):return False
                 if peer in devices:
-                    self.origin="https://"+serve_host
+                    self.origin="https://"+host[0]
                     self.peer=str(peer)
                     return True
             return False
@@ -357,11 +359,16 @@ def main():
     parser.add_argument("--port",type=int,default=8888)
     parser.add_argument("--trusted-serve-host",default="")
     parser.add_argument("--trusted-device-file",type=Path)
+    parser.add_argument("--trusted-private-host",action="append",default=[],
+                        help="Exact authority of a separate TLS gateway bound only to the private Tailnet IP, never Funnel")
     args=parser.parse_args()
-    if not 1024<=args.port<=65535 or bool(args.trusted_serve_host)!=bool(args.trusted_device_file):
+    if not 1024<=args.port<=65535 or bool(args.trusted_serve_host or args.trusted_private_host)!=bool(args.trusted_device_file):
         parser.error("Use a non-privileged port and configure both Serve options or neither.")
     if args.trusted_serve_host and not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,230}\.ts\.net(?::[0-9]{2,5})?",args.trusted_serve_host):
         parser.error("Use the exact Tailscale HTTPS authority ending in .ts.net.")
+    if len(args.trusted_private_host)>5 or any(not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,230}\.[a-z]{2,24}:[0-9]{2,5}", h)
+            or not 1<=int(h.rsplit(":",1)[1])<=65535 for h in args.trusted_private_host):
+        parser.error("Use an explicit private HTTPS DNS authority and port.")
     os.umask(0o077)
     try:
         directory=data_path(args.data)
@@ -384,7 +391,7 @@ def main():
             if not ips or len(ips)>64:raise ValueError()
             for v in ips:ipaddress.ip_address(v)
         key=service_credential("vault-master",32)
-        with LimitedServer(("127.0.0.1",args.port),handler(Store(directory,master_key=key),human,args.port,args.trusted_serve_host,args.trusted_device_file,bootstrap)) as server:
+        with LimitedServer(("127.0.0.1",args.port),handler(Store(directory,master_key=key),human,args.port,args.trusted_serve_host,args.trusted_device_file,bootstrap,args.trusted_private_host)) as server:
             print(f"Secrets Service {DISPLAY_VERSION} listening on 127.0.0.1:{args.port}",flush=True)
             server.serve_forever()
     except KeyboardInterrupt:return
