@@ -4,6 +4,8 @@
 
 ## 0.0.1 beta
 
+- Agent tokens can use exact-folder permission overrides and an optional default.
+
 - Reorganized the mobile-first UI into Vault, Agent tokens, Admin tokens, and Settings.
 
 - Added separate admin API tokens for regular-token management.
@@ -16,6 +18,8 @@
 ## Nederlands
 
 ### 0.0.1 bèta
+
+- Agenttokens kunnen verschillende rechten per map en een optioneel standaardrecht krijgen.
 
 - Mobiele beheeromgeving heringedeeld in Kluis, Agenttokens, Beheerderstokens en Instellingen.
 

@@ -47,6 +47,7 @@ _SCHEMA = (
        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER, auth BLOB NOT NULL)""",
 )
 _ADMIN_SCHEMA = _SCHEMA[-1].replace("CREATE TABLE tokens", "CREATE TABLE IF NOT EXISTS admin_tokens", 1)
+_ACL_SCHEMA = _SCHEMA[-1].replace("CREATE TABLE tokens", "CREATE TABLE IF NOT EXISTS acl_tokens", 1)
 
 
 def _label(value, *, segments=False):
@@ -244,6 +245,7 @@ class Store:
                 if not row or self._open(b"key-proof",b"",row[0]) != _MARKER:
                     raise ValueError("Invalid database key proof.")
             conn.execute(_ADMIN_SCHEMA)
+            conn.execute(_ACL_SCHEMA)
 
     def _folder_name(self,name):
         name = _label(name,segments=True)
@@ -320,28 +322,33 @@ class Store:
         return sorted({self._folder_name(name) for name in folder})
 
     def _encode_scope(self,scope):
-        return json.dumps(scope,ensure_ascii=False,separators=(",",":")).encode("utf-8")
+        return json.dumps(scope,ensure_ascii=False,separators=(",",":"),sort_keys=True).encode("utf-8")
 
-    def _opened_scope(self,row):
+    def _opened_scope(self,row,*,acl=False):
         key = row["id"].encode("ascii")
         raw = self._open(b"token-scope",key,row["scope"])
         try:
-            scope = self._scope(json.loads(raw))
+            value = json.loads(raw)
+            if acl:
+                if not isinstance(value,dict) or set(value)!={"default","folders"}: raise ValueError()
+                scope = self._policy(value["folders"],value["default"])
+            else:
+                scope = self._scope(value)
             if self._encode_scope(scope) != raw:
                 raise ValueError
         except (ValueError,TypeError):
             raise ValueError("Invalid stored token scope.") from None
         return scope
 
-    def _token_auth(self,token_id,digest,scope,access,created,expires,revoked,*,admin=False):
+    def _token_auth(self,token_id,digest,scope,access,created,expires,revoked,*,admin=False,acl=False):
         # Authentication covers the entire encrypted canonical scope and the
         # exact bearer hash/rights/timing. It is not a token issuance oracle.
         packed = struct.pack("!Iqq?q",len(scope),created,expires,revoked is not None,revoked or 0)
-        domain = b":admin-token:" if admin else b":token:"
+        domain = b":admin-token:" if admin else b":acl-token:" if acl else b":token:"
         return hmac.digest(self._auth,_MARKER+domain+token_id.encode("ascii")+digest
                            +packed+scope+access.encode("ascii"),"sha256")
 
-    def _token_valid(self,row,*,admin=False):
+    def _token_valid(self,row,*,admin=False,acl=False):
         try:
             if (not _TOKEN_ID.fullmatch(row["id"]) or not isinstance(row["bearer_hash"],bytes)
                     or len(row["bearer_hash"])!=32 or not isinstance(row["scope"],bytes)
@@ -349,7 +356,7 @@ class Store:
                     or row["access"] not in ("read","write","read_write")):
                 return False
             expected = self._token_auth(row["id"],row["bearer_hash"],row["scope"],row["access"],
-                                        row["created_at"],row["expires_at"],row["revoked_at"],admin=admin)
+                                        row["created_at"],row["expires_at"],row["revoked_at"],admin=admin,acl=acl)
             return hmac.compare_digest(expected,row["auth"])
         except (TypeError,ValueError,AttributeError,struct.error):
             return False
@@ -360,8 +367,25 @@ class Store:
     def issue_admin(self,label,ttl_hours):
         return self._issue("*",label,"write",ttl_hours,admin=True)
 
-    def _issue(self,folder,label,access,ttl_hours,*,admin=False):
-        scope = self._scope(folder)
+    def _policy(self,permissions,default):
+        if (not isinstance(permissions,dict) or not 1<=len(permissions)<=_MAX_SCOPE_FOLDERS
+                or default not in (None,"read","write","read_write")):
+            raise ValueError("Invalid folder permissions.")
+        rules = {}
+        for folder, access in permissions.items():
+            name = self._folder_name(folder)
+            if not isinstance(access,str) or access not in ("read","write","read_write","none"):
+                raise ValueError("Invalid folder permission.")
+            if access=="none" and default is None:
+                raise ValueError("A deny override requires a default.")
+            rules[name]=access
+        return {"default":default,"folders":rules}
+
+    def issue_policy(self,permissions,default,label,ttl_hours):
+        return self._issue(self._policy(permissions,default),label,"read",ttl_hours,acl=True)
+
+    def _issue(self,folder,label,access,ttl_hours,*,admin=False,acl=False):
+        scope = folder if acl else self._scope(folder)
         _label(label)
         if not isinstance(access,str) or access not in _ACCESS:
             raise ValueError("Invalid token access.")
@@ -377,51 +401,58 @@ class Store:
         sealed = self._blob(b"token-scope",key,self._encode_scope(scope))
         with self._connection(write=True) as conn:
             if scope != "*":
-                for folder_name in scope:
+                for folder_name in (scope["folders"] if acl else scope):
                     self._existing(conn,self._folder_index(folder_name))
-            table = "admin_tokens" if admin else "tokens"
+            table = "admin_tokens" if admin else "acl_tokens" if acl else "tokens"
             conn.execute(f"""INSERT INTO {table}
                          (id,bearer_hash,scope,label,access,created_at,expires_at,auth)
                          VALUES (?,?,?,?,?,?,?,?)""",
                          (token_id,digest,sealed,self._blob(b"token-label",key,label.encode("utf-8")),
-                          access,now,expires,self._token_auth(token_id,digest,sealed,access,now,expires,None,admin=admin)))
+                          access,now,expires,self._token_auth(token_id,digest,sealed,access,now,expires,None,admin=admin,acl=acl)))
         return token_id,token
 
     def tokens(self,*,admin=False):
-        table = "admin_tokens" if admin else "tokens"
+        sources = (("admin_tokens",False),) if admin else (("tokens",False),("acl_tokens",True))
         with self._connection() as conn:
-            rows = conn.execute(f"SELECT * FROM {table} ORDER BY created_at DESC,id")
             result = []
-            for row in rows:
-                if not self._token_valid(row,admin=admin):
-                    raise ValueError("Invalid stored token authorization.")
-                scope = self._opened_scope(row)
-                result.append({"id":row["id"],"kind":"admin" if admin else "agent",
-                               "folder":"*" if scope == "*" else ", ".join(scope),
-                               "folders":[] if scope == "*" else scope,
-                               "all_folders":scope == "*",
-                               "label":self._open(b"token-label",row["id"].encode("ascii"),row["label"]).decode("utf-8"),
-                               "access":row["access"],"created_at":row["created_at"],
-                               "expires_at":None if row["expires_at"] == _NEVER_EXPIRES else row["expires_at"],
-                               "never_expires":row["expires_at"] == _NEVER_EXPIRES, "revoked_at":row["revoked_at"],
-                               "revoked":row["revoked_at"] is not None})
-            return result
+            for table,acl in sources:
+                for row in conn.execute(f"SELECT * FROM {table} ORDER BY created_at DESC,id"):
+                    if not self._token_valid(row,admin=admin,acl=acl):
+                        raise ValueError("Invalid stored token authorization.")
+                    scope = self._opened_scope(row,acl=acl)
+                    folders = list(scope["folders"]) if acl else ([] if scope=="*" else scope)
+                    all_folders = scope["default"] is not None if acl else scope=="*"
+                    data = {"id":row["id"],"kind":"admin" if admin else "agent",
+                            "folder":"*" if all_folders else ", ".join(folders),
+                            "folders":folders,"all_folders":all_folders,
+                            "label":self._open(b"token-label",row["id"].encode("ascii"),row["label"]).decode("utf-8"),
+                            "access":"per_folder" if acl else row["access"],"created_at":row["created_at"],
+                            "expires_at":None if row["expires_at"] == _NEVER_EXPIRES else row["expires_at"],
+                            "never_expires":row["expires_at"] == _NEVER_EXPIRES, "revoked_at":row["revoked_at"],
+                            "revoked":row["revoked_at"] is not None}
+                    if acl:
+                        data.update(permissions=scope["folders"],default_access=scope["default"])
+                    result.append(data)
+            return sorted(result,key=lambda r:(-r["created_at"],r["id"]))
 
     def revoke(self,token_id,*,admin=False):
         if not isinstance(token_id,str) or not _TOKEN_ID.fullmatch(token_id):
             raise ValueError("Invalid token ID.")
-        table = "admin_tokens" if admin else "tokens"
+        sources = (("admin_tokens",False),) if admin else (("tokens",False),("acl_tokens",True))
         with self._connection(write=True) as conn:
-            row = conn.execute(f"SELECT * FROM {table} WHERE id=?",(token_id,)).fetchone()
-            if not row:
-                raise KeyError("Token not found.")
-            if not self._token_valid(row,admin=admin):
-                raise ValueError("Invalid stored token authorization.")
-            if row["revoked_at"] is None:
-                now = int(self.clock())
-                proof = self._token_auth(token_id,row["bearer_hash"],row["scope"],row["access"],
-                                         row["created_at"],row["expires_at"],now,admin=admin)
-                conn.execute(f"UPDATE {table} SET revoked_at=?,auth=? WHERE id=?",(now,proof,token_id))
+            for table,acl in sources:
+                row = conn.execute(f"SELECT * FROM {table} WHERE id=?",(token_id,)).fetchone()
+                if not row:
+                    continue
+                if not self._token_valid(row,admin=admin,acl=acl):
+                    raise ValueError("Invalid stored token authorization.")
+                if row["revoked_at"] is None:
+                    now = int(self.clock())
+                    proof = self._token_auth(token_id,row["bearer_hash"],row["scope"],row["access"],
+                                             row["created_at"],row["expires_at"],now,admin=admin,acl=acl)
+                    conn.execute(f"UPDATE {table} SET revoked_at=?,auth=? WHERE id=?",(now,proof,token_id))
+                return
+            raise KeyError("Token not found.")
 
     def can_manage_tokens(self,bearer):
         if not isinstance(bearer,str) or not _ADMIN_TOKEN.fullmatch(bearer):
@@ -442,16 +473,26 @@ class Store:
             return False
         digest = hashlib.sha256(bearer.encode("ascii")).digest()
         with self._connection() as conn:
-            row = conn.execute("""SELECT * FROM tokens WHERE bearer_hash=?
-                               AND (expires_at=? OR expires_at>?) AND revoked_at IS NULL""",
-                               (digest,_NEVER_EXPIRES,int(self.clock()))).fetchone()
-            if not row or not self._token_valid(row) or row["access"] not in ("read_write",required):
-                return False
-            try:
-                allowed = self._opened_scope(row)
-                if allowed != "*" and folder not in allowed:
+            for table,acl in (("tokens",False),("acl_tokens",True)):
+                row = conn.execute(f"""SELECT * FROM {table} WHERE bearer_hash=?
+                                   AND (expires_at=? OR expires_at>?) AND revoked_at IS NULL""",
+                                   (digest,_NEVER_EXPIRES,int(self.clock()))).fetchone()
+                if not row:
+                    continue
+                if not self._token_valid(row,acl=acl):
                     return False
-                self._existing(conn,idx)
-            except (ValueError,KeyError):
-                return False
-            return True
+                try:
+                    scope = self._opened_scope(row,acl=acl)
+                    if acl:
+                        access = scope["folders"].get(folder,scope["default"])
+                    else:
+                        if scope!="*" and folder not in scope:
+                            return False
+                        access = row["access"]
+                    if access not in ("read_write",required):
+                        return False
+                    self._existing(conn,idx)
+                except (ValueError,KeyError):
+                    return False
+                return True
+            return False

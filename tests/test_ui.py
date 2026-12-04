@@ -41,7 +41,7 @@ class UITest(TestCase):
 
     def test_mobile_shell_is_bilingual_no_script_required(self):
         for lang in ("nl","en"):
-            for view in ("vault","agents","new","all","admins","admin-new","settings"):
+            for view in ("vault","agents","new","all","policy","admins","admin-new","settings"):
                 with self.subTest(lang=lang,view=view):
                     html=self.page(view,lang)
                     doc=Inspector(html)

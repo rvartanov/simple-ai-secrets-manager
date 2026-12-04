@@ -113,3 +113,17 @@ EN.update({
     "Dit stopt toegang via dit token direct.": "This immediately stops access through this token.",
     "Bevestig intrekken": "Confirm revocation",
 })
+
+EN.update({
+    "Geen toegang": "No access",
+    "Standaard voor andere mappen": "Default for other folders",
+    "Volg standaard": "Use default",
+    "Recht op mappen zonder eigen instelling": "Permission on folders without an override",
+    "Bij standaard Lezen geef ik ook leestoegang tot toekomstige mappen.": "If the default is Read, I also grant read access to future folders.",
+    "Rechten per map": "Folder permissions",
+    "Een eigen instelling gaat vóór de standaard. Toegang erft niet naar submappen.": "An override takes priority over the default. Permissions are not inherited by subfolders.",
+    "Kies per map of het token mag lezen, schrijven of allebei.": "Choose whether the token can read, write, or do both in each folder.",
+    "Verschillende rechten per map": "Different permissions for different folders",
+    "Gebruik één token met een andere rol per map.": "Use one token with different permissions for each folder.",
+    "Rechten per map instellen": "Set folder permissions",
+})

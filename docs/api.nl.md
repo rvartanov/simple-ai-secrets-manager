@@ -56,3 +56,18 @@ Gebruik dezelfde HTTPS-API en Bearer-header. Alle verzoeken zijn POST met JSON:
 
 Trek beheerderstokens in op de beheerpagina. Gewone tokens die eerder met zo'n
 beheerderstoken zijn aangemaakt, worden niet automatisch ingetrokken.
+
+### Verschillende rechten per map
+
+Gebruik hetzelfde endpoint `/api/v1/tokens/create`, maar stuur onderstaande
+beleidsvelden in plaats van de uniforme velden `folders` en `access`:
+
+```json
+{"label":"voorbeeldagent","ttl_hours":24,"default_access":"read","confirm_all":true,"permissions":{"Agent":"read_write"}}
+```
+
+Dit voorbeeld kan alle huidige en toekomstige mappen lezen en alleen in
+`Agent` schrijven. De regel geldt voor die exacte map, niet voor submappen.
+Gebruik `default_access`: `null` zonder `confirm_all` als de standaard geen
+toegang moet zijn. Een maprecht is `read`, `write`, `read_write` of (bij een
+standaardrecht) `none`.

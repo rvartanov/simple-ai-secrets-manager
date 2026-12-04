@@ -157,3 +157,52 @@ class Gateway(unittest.TestCase):
         self.store.clock=lambda: now+3600
         self.assertFalse(self.store.can_manage_tokens(timed))
         self.assertTrue(self.store.can_manage_tokens(indefinite))
+
+    def test_exact_folder_permissions_and_read_only_default(self):
+        import json
+        self.store.create_folder("Claude")
+        self.store.create_folder("Claude/Other")
+        self.store.create_folder("Grok")
+        _,admin=self.store.issue_admin("operator",1)
+        def api(path,body,token=admin):
+            return self.request("/api/v1/"+path,json.dumps(body),
+                    {"Content-Type":"application/json","Authorization":"Bearer "+token})
+        base={"label":"mixed","ttl_hours":1,"permissions":{"Claude":"read_write","Grok":"none"},"default_access":"read"}
+        self.assertEqual(api("tokens/create",base)[0],400)
+        self.assertEqual(api("tokens/create",{**base,"confirm_all":True,"permissions":{"Absent":"read"}})[0],404)
+        status,_,body=api("tokens/create",{**base,"confirm_all":True})
+        self.assertEqual(status,201)
+        grant=json.loads(body)
+        self.store.create_folder("Future")
+        for folder in ("Claude","Claude/Other","Future"):
+            self.store.put(folder,"fixture","dummy")
+            self.assertEqual(api("get",{"folder":folder,"name":"fixture"},grant["token"])[0],200)
+            result=api("put",{"folder":folder,"name":"fixture","value":"synthetic"},grant["token"])[0]
+            self.assertEqual(result,200 if folder=="Claude" else 403)
+        self.assertEqual(api("get",{"folder":"Grok","name":"fixture"},grant["token"])[0],403)
+        listing=json.loads(api("tokens/list",{})[2])["tokens"][0]
+        self.assertEqual(listing["permissions"],base["permissions"])
+        self.assertEqual(listing["default_access"],"read")
+        self.assertEqual(api("tokens/revoke",{"id":grant["id"]})[0],200)
+        self.assertEqual(api("get",{"folder":"Claude","name":"fixture"},grant["token"])[0],403)
+        _,untouched=self.store.issue("Grok","legacy","write",1)
+        self.assertTrue(self.store.grant(untouched,"Grok","write"))
+
+    def test_folder_permissions_from_human_form(self):
+        self.human.initialize("operator","example-long-passphrase")
+        status,h,_=self.request("/login",{"username":"operator","password":"example-long-passphrase"})
+        self.assertEqual(status,303)
+        cookie=h["Set-Cookie"].split(";",1)[0]
+        self.store.create_folder("Alpha: test")
+        def post(**fields):
+            _,_,page=self.request("/?view=policy",headers={"Cookie":cookie})
+            csrf=re.search(r'name="csrf"\s+value="([^"]+)',page)[1]
+            return self.request("/policy-tokens",{"csrf":csrf,**fields},{"Cookie":cookie})
+        base={"label":"mixed","ttl_hours":"1","default_access":"read","permissions":["read_write:Alpha: test"]}
+        self.assertEqual(post(**base)[0],400)
+        self.assertEqual(post(**{**base,"permissions":["read_write:Alpha: test","write:Alpha: test"],"confirm_all":"yes"})[0],400)
+        code,_,page=post(**base,confirm_all="yes")
+        self.assertEqual(code,200)
+        self.assertIn("Alpha: test: Read and write",page)
+        token=re.search(r'sas_[A-Za-z0-9_-]{43}',page)[0]
+        self.assertTrue(self.store.grant(token,"Alpha: test","write"))

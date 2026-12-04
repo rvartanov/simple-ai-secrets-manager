@@ -55,3 +55,17 @@ Use the same HTTPS API and Bearer header. All calls are POST with JSON:
 
 Revoking an admin token in the human UI does not automatically revoke regular
 tokens it already created; revoke those separately if needed.
+
+### Different permissions by folder
+
+Use the usual `/api/v1/tokens/create` endpoint with a policy instead of the
+uniform `folders` and `access` fields:
+
+```json
+{"label":"example agent","ttl_hours":24,"default_access":"read","confirm_all":true,"permissions":{"Agent":"read_write"}}
+```
+
+This example can read every current and future folder but can write only to
+`Agent`. Folder overrides are exact: they do not carry to subfolders. Set
+`default_access` to `null` and omit `confirm_all` to grant no access by default.
+Overrides accept `read`, `write`, `read_write` and (with a default) `none`.

@@ -52,3 +52,6 @@ Beheerders kunnen [gewone tokens via de API beheren](api.nl.md) met een apart, i
 - **Instellingen**: kies Nederlands of Engels, wijzig het thema of log uit.
 
 Op de resultaatpagina zie je een nieuw token eenmalig. Gebruik **Kopieer token** of selecteer de waarde handmatig.
+
+Met **Agenttokens → Rechten per map instellen** kies je per map een ander
+recht. Je kunt voor andere mappen standaard alleen lezen instellen.

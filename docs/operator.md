@@ -52,3 +52,6 @@ Operators can [manage regular tokens through the API](api.md) using a separate r
 - **Settings**: select English or Dutch, choose a theme, or sign out.
 
 The result page shows a new token once; use **Copy token** or select the value manually.
+
+Choose **Agent tokens → Set folder permissions** to use an individual
+permission per folder, with an optional read-only default for other folders.

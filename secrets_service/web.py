@@ -217,7 +217,11 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                 self.headers.get_content_type()!=kind):raise ValueError()
             raw=self.rfile.read(int(length[0])).decode("utf-8")
             if kind=="application/json":
-                obj=json.loads(raw)
+                def strict_pairs(pairs):
+                    result=dict(pairs)
+                    if len(result)!=len(pairs): raise ValueError()
+                    return result
+                obj=json.loads(raw,object_pairs_hook=strict_pairs)
                 if not isinstance(obj,dict):raise ValueError()
                 return obj
             raw=parse_qs(raw,strict_parsing=True,keep_blank_values=True,max_num_fields=140 if list_fields else 6,errors="strict")
@@ -225,7 +229,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             return {k:v if k in list_fields else v[0] for k,v in raw.items()}
 
         def overview(self,csrf,selected="",notice="",issued=None,status=200,view="vault"):
-            folders=store.folders() if view in ("vault","new","all") else []
+            folders=store.folders() if view in ("vault","new","all","policy") else []
             if selected not in folders: selected=folders[0] if folders and view=="vault" else ""
             self.response(status,render(csrf,folders,selected,store.names(selected) if view=="vault" and selected else [],
                                         store.tokens() if view=="agents" else [],
@@ -285,6 +289,15 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                             store.revoke(form["id"])
                             return self.json(200,{"revoked":True})
                         if admin_action=="create" and set(form) in (
+                                {"permissions","default_access","label","ttl_hours"},
+                                {"permissions","default_access","label","ttl_hours","confirm_all"}):
+                            default=form["default_access"]
+                            if (default is not None and form.get("confirm_all") is not True
+                                    or default is None and "confirm_all" in form):
+                                raise ValueError()
+                            token_id,bearer=store.issue_policy(form["permissions"],default,form["label"],form["ttl_hours"])
+                            return self.json(201,{"id":token_id,"token":bearer})
+                        if admin_action=="create" and set(form) in (
                                 {"folders","label","access","ttl_hours"},
                                 {"folders","label","access","ttl_hours","confirm_all"}):
                             folders=form["folders"]
@@ -321,9 +334,9 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             if self.headers.get_all("Origin")!=[self.origin]:
                 return self.response(403,self.login_page("Open de beheerpagina opnieuw."))
             return_view={"/tokens":"new","/admin-tokens":"admin-new","/admin-revoke":"admins",
-                         "/revoke":"agents","/appearance":"settings"}.get(self.path,"vault")
+                         "/revoke":"agents","/appearance":"settings","/policy-tokens":"policy"}.get(self.path,"vault")
             try:
-                form=self.read_form("application/x-www-form-urlencoded",262_144,("folders",) if self.path=="/tokens" else ())
+                form=self.read_form("application/x-www-form-urlencoded",262_144,("folders",) if self.path=="/tokens" else ("permissions",) if self.path=="/policy-tokens" else ())
                 if self.path=="/setup":
                     with changes:
                         if not setup_active():return self.response(404,self.login_page("Instellen is niet beschikbaar."))
@@ -380,6 +393,23 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     ttl=None if indefinite=="yes" else int(form["ttl_hours"])
                     with changes: issued=store.issue(scope,form["label"],form["access"],ttl)
                     notice="Token aangemaakt. Dit is de enige keer dat je de waarde ziet."
+                elif self.path=="/policy-tokens" and {"permissions","default_access","label","ttl_hours"}<=set(form)<={"permissions","default_access","label","ttl_hours","confirm_all","no_expiry"}:
+                    default=form["default_access"]
+                    if default == "none" and "confirm_all" not in form:
+                        default=None
+                    elif default!="read" or form.get("confirm_all")!="yes":
+                        raise ValueError()
+                    rules={}
+                    for row in form["permissions"]:
+                        if row=="inherit":continue
+                        access,folder=row.split(":",1)
+                        if folder in rules:raise ValueError()
+                        rules[folder]=access
+                    indefinite=form.get("no_expiry")
+                    if indefinite not in (None,"yes"): raise ValueError()
+                    ttl=None if indefinite=="yes" else int(form["ttl_hours"])
+                    with changes: issued=store.issue_policy(rules,default,form["label"],ttl)
+                    notice="Token aangemaakt. Dit is de enige keer dat je de waarde ziet."
                 elif self.path=="/admin-tokens" and {"label","ttl_hours","confirm_admin"}<=set(form)<={"label","ttl_hours","confirm_admin","no_expiry"}:
                     if form["confirm_admin"]!="yes" or form.get("no_expiry") not in (None,"yes"):raise ValueError()
                     ttl=None if form.get("no_expiry")=="yes" else int(form["ttl_hours"])
@@ -393,7 +423,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     notice="Token ingetrokken."
                 else:
                     return self.response(404,"Niet gevonden.","text/plain; charset=utf-8")
-                view={"/tokens":"agents","/admin-tokens":"admins","/admin-revoke":"admins",
+                view={"/tokens":"agents","/policy-tokens":"agents","/admin-tokens":"admins","/admin-revoke":"admins",
                       "/revoke":"agents"}.get(self.path,"vault")
                 return self.overview(csrf,selected,notice,issued,view=view)
             except (ValueError,TypeError,KeyError):

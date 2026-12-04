@@ -40,7 +40,7 @@ details.inline>form{padding-bottom:8px}
 .footer{margin-top:24px;color:var(--secondary);font-size:.85rem}
 @media(max-width:600px){.ds-top .ds-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}.ds-nav .ds-nav-section{white-space:normal}.heading .primary,.flow form button.primary{width:100%}}
 """
-VIEWS = ("vault","agents","new","all","admins","admin-new","settings")
+VIEWS = ("vault","agents","new","all","policy","admins","admin-new","settings")
 
 
 def _escape(value):
@@ -134,10 +134,16 @@ def _records(csrf, tokens, t, lang, admin=False):
         timing = t("Geen vervaldatum") if token.get("never_expires") is True else t("Geldig tot") + ": " + _expiry(expiry,t,lang)
         meta = f'<span>{timing}</span>'
         if not admin:
-            rights = {"read":"Lezen","write":"Schrijven","read_write":"Lezen en schrijven"}.get(token.get("access"),"Onbekend")
-            token_folders = token.get("folders") or [token.get("folder","")]
-            scope = t("Alle mappen, ook toekomstige") if token.get("all_folders") else ", ".join(_escape(x) for x in token_folders)
-            meta += f'<span>{t("Recht")}: {t(rights)}</span><span>{t("Bereik")}: {scope}</span>'
+            rights = {"read":"Lezen","write":"Schrijven","read_write":"Lezen en schrijven","none":"Geen toegang"}
+            rules=token.get("permissions")
+            if rules:
+                default=t(rights.get(token.get("default_access"),"Geen toegang"))
+                meta += f'<span>{t("Standaard voor andere mappen")}: {default}</span>'
+                meta += "".join(f'<span>{_escape(folder)}: {t(rights[access])}</span>' for folder,access in rules.items())
+            else:
+                token_folders = token.get("folders") or [token.get("folder","")]
+                scope = t("Alle mappen, ook toekomstige") if token.get("all_folders") else ", ".join(_escape(x) for x in token_folders)
+                meta += f'<span>{t("Recht")}: {t(rights.get(token.get("access"),"Onbekend"))}</span><span>{t("Bereik")}: {scope}</span>'
         action = "" if revoked or expired else (
             f'<details class="inline"><summary>{t("Intrekken")}</summary><form method="post" action="{"/admin-revoke" if admin else "/revoke"}">'
             + _hidden("csrf",csrf) + _hidden("id",token["id"])
@@ -185,6 +191,31 @@ def _token_form(view, csrf, folders, selected, t):
         f'<button class="primary" type="submit">{t("Beheerderstoken maken" if admin else "Toegangstoken maken")}</button></form></section>')
 
 
+def _policy_form(csrf, folders, t):
+    if not folders:
+        return f'<section class="ds-card card flow"><p>{t("Maak eerst een map in de kluis.")}</p>{_link("vault",t("Naar de kluis"))}</section>'
+    choices=[]
+    for i, folder in enumerate(folders):
+        opts="".join(f'<option value="{_escape(key+":"+folder)}">{t(title)}</option>'
+                     for key,title in (("read","Lezen"),("write","Schrijven"),
+                                       ("read_write","Lezen en schrijven"),("none","Geen toegang")))
+        choices.append(f'<label for="perm-{i}">{_escape(folder)}</label><select id="perm-{i}" name="permissions">'
+                       f'<option value="inherit">{t("Volg standaard")}</option>{opts}</select>')
+    return ('<section class="ds-card card flow"><form method="post" action="/policy-tokens" autocomplete="off">'
+            + _hidden("csrf",csrf) + f'<label for="label">{t("Label voor de agent of app")}</label>'
+            '<input id="label" name="label" maxlength="128" required>'
+            f'<fieldset><legend>{t("Standaard voor andere mappen")}</legend>'
+            f'<label for="default-access">{t("Recht op mappen zonder eigen instelling")}</label>'
+            '<select id="default-access" name="default_access">'
+            f'<option value="none">{t("Geen toegang")}</option><option value="read">{t("Lezen")}</option></select>'
+            '<label class="choice"><input type="checkbox" name="confirm_all" value="yes">'
+            f'<span>{t("Bij standaard Lezen geef ik ook leestoegang tot toekomstige mappen.")}</span></label></fieldset>'
+            f'<fieldset><legend>{t("Rechten per map")}</legend>'
+            f'<p class="meta">{t("Een eigen instelling gaat vóór de standaard. Toegang erft niet naar submappen.")}</p>'
+            + "".join(choices) + '</fieldset>' + _duration(t,False)
+            + f'<button class="primary" type="submit">{t("Toegangstoken maken")}</button></form></section>')
+
+
 def _settings(csrf, lang, theme, t):
     options="".join(f'<option value="{key}"{" selected" if theme==key else ""}>{t(title)}</option>'
                     for key,title in (("system","Volg apparaat"),("light","Licht"),("dark","Donker")))
@@ -207,15 +238,16 @@ def render(csrf, folders, selected, names, tokens, notice="", issued=None, lang=
     def t(key, **params):
         return _escape((EN[key] if lang=="en" else key).format(**params))
 
-    parent={"new":"agents","all":"agents","admin-new":"admins"}.get(view,view)
+    parent={"new":"agents","all":"agents","policy":"agents","admin-new":"admins"}.get(view,view)
     labels={"vault":"Kluis","agents":"Agenttokens","admins":"Beheerderstokens","settings":"Instellingen",
-            "new":"Agenttoken maken","all":"Token voor alle mappen maken","admin-new":"Beheerderstoken maken"}
+            "new":"Agenttoken maken","all":"Token voor alle mappen maken","policy":"Rechten per map","admin-new":"Beheerderstoken maken"}
     descriptions={
         "vault":"Bewaar je geheimen per map.",
         "agents":"Geef een app of agent toegang tot de mappen die hij nodig heeft.",
         "admins":"Beheer toegang tot de tokenbeheer-API.",
         "settings":"Kies je taal en weergave of log uit.",
         "new":"Geef alleen toegang tot de aangevinkte mappen.",
+        "policy":"Kies per map of het token mag lezen, schrijven of allebei.",
         "all":"Dit token geldt voor alle huidige én toekomstige mappen.",
         "admin-new":"Een beheerderstoken kan toegang tot alle mappen uitgeven. Gebruik het alleen voor vertrouwd beheer.",
     }
@@ -240,9 +272,14 @@ def render(csrf, folders, selected, names, tokens, notice="", issued=None, lang=
         body=(info + f'<section class="ds-card card"><h2>{t("Uitgegeven tokens")}</h2>'
               + _records(csrf,admin_tokens if admin else tokens,t,lang,admin) + '</section>')
         if not admin:
+            body += (f'<section class="ds-card card"><h2>{t("Verschillende rechten per map")}</h2>'
+                     f'<p>{t("Gebruik één token met een andere rol per map.")}</p>'
+                     + _link("policy",t("Rechten per map instellen")) + '</section>')
             body += (f'<details class="ds-card card inline"><summary>{t("Geavanceerd")}</summary>'
                      f'<p>{t("Geef alleen toegang tot alle mappen als dit echt nodig is.")}</p>'
                      + _link("all",t("Token voor alle mappen maken")) + '</details>')
+    elif view=="policy":
+        body=_policy_form(csrf,folders,t)
     elif view=="settings":
         body=_settings(csrf,lang,theme,t)
     else:
