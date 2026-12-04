@@ -4,6 +4,8 @@
 
 ## 0.0.1 beta
 
+- Added separate admin API tokens for regular-token management.
+
 - Initial Linux release: local operator login and folder-based secrets vault.
 - Agent API access with expiring or explicitly non-expiring tokens with exact-folder or explicit all-folder scope, separate read/write permissions and revocation.
 - AES-GCM encryption of secret names and values at rest, optional systemd master credential and guarded private Tailscale Serve option.
@@ -12,6 +14,8 @@
 ## Nederlands
 
 ### 0.0.1 bèta
+
+- Aparte beheerderstokens toegevoegd om gewone tokens via de API te beheren.
 
 - Eerste Linux-release: lokale beheerlogin en een kluis met mappen.
 - Tijdelijke agent-API-toegang voor exacte mappen of expliciet alle mappen, met aparte lees- en schrijfrechten en intrekking.

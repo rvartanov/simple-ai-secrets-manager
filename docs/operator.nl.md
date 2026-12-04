@@ -41,3 +41,5 @@ Gebruik de **exacte HTTPS-hostnaam** met poort wanneer die afwijkt, eindigend op
 Standaard bewaart de dienst de kluissleutel in een lokaal bestand dat alleen de eigenaar kan lezen. Een systemd-implementatie kan via de credentialmap van systemd een credential genaamd `vault-master` van **exact 32 bytes** aanbieden. Kies die opslagwijze voordat je de productiekluis initialiseert; zet niet zomaar een andere hoofdsleutel in een bestaande kluis. Neem de passende sleutel en database op in een gecontroleerd back-up- en herstelplan. Zonder die sleutel zijn de versleutelde gegevens niet leesbaar. Versleutel back-ups en test herstel op een geïsoleerde plek zonder live-gegevens te vervangen.
 
 Het [beveiligingsmodel](../SECURITY.md#nederlands) legt uit wat dit wel en niet beschermt.
+
+Beheerders kunnen [gewone tokens via de API beheren](api.nl.md) met een apart, intrekbaar beheerderstoken.

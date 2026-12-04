@@ -28,3 +28,5 @@ Kies bij de prompt een sterke wachtwoordzin. Open op dezelfde host `http://127.0
 - [Wijzigingen](CHANGELOG.md#nederlands)
 
 Dit is bètasoftware. Er is nog geen licentie gekozen. Deze repository is alleen bedoeld voor broncode, documentatie en fictieve testgegevens: commit nooit echte inloggegevens, lokale instellingen, kluisdata, back-ups of operationele geschiedenissen.
+
+Beheerders kunnen [gewone tokens via de API beheren](docs/api.nl.md) met een apart, intrekbaar beheerderstoken.

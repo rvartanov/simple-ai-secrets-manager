@@ -34,3 +34,25 @@ Authorization: Bearer EXAMPLE-NOT-A-REAL-TOKEN
 ```
 
 Gebruik een HTTP-client die `Content-Length` instelt. Handel deze antwoorden af zonder geheimen in diagnosetekst op te nemen: ontbrekend bearer-token (401), geweigerde aanvraag (403), ontbrekend geheim (404), ongeldige aanvraag (400) en onbeschikbare kluis (503). Verlopen en ingetrokken tokens worden geweigerd.
+
+## Tokenbeheer
+
+Maak als menselijke beheerder een **Beheerderstoken** op de beheerpagina. Het
+verloopt standaard na één uur; je kunt uitdrukkelijk kiezen voor geen vervaldatum.
+Bewaar dit token zorgvuldig: het kan toegang uitgeven tot elke map, ook tot alle
+huidige en toekomstige mappen. Het kan zelf geen geheimen lezen of schrijven,
+geen andere beheerderstokens maken of intrekken en niet als mens inloggen.
+Gewone agenttokens kunnen deze endpoints niet gebruiken.
+
+Gebruik dezelfde HTTPS-API en Bearer-header. Alle verzoeken zijn POST met JSON:
+
+- `/api/v1/tokens/list`: stuur `{}`; geeft metadata van gewone tokens terug, nooit de tokenwaarden.
+- `/api/v1/tokens/create`: bijvoorbeeld
+  `{"folders":["Automatisering"],"label":"taak","access":"read","ttl_hours":1}`.
+  Rechten zijn `read`, `write` en `read_write`; gebruik `null` voor geen vervaldatum.
+  Voor alle huidige en toekomstige mappen gebruik je `"folders":"*","confirm_all":true`.
+  Het 201-antwoord bevat `id` en toont de waarde `token` eenmalig.
+- `/api/v1/tokens/revoke`: stuur `{"id":"<id-van-gewoon-token>"}`.
+
+Trek beheerderstokens in op de beheerpagina. Gewone tokens die eerder met zo'n
+beheerderstoken zijn aangemaakt, worden niet automatisch ingetrokken.

@@ -96,3 +96,62 @@ class Gateway(unittest.TestCase):
         self.assertEqual(code,303)
         self.assertIn("sas_lang=nl",h["Set-Cookie"])
         self.assertIn('lang="nl"',self.request("/",headers={"Cookie":cookie+"; sas_lang=nl"})[2])
+
+    def test_admin_tokens_are_distinct_and_can_manage_only_regular_tokens(self):
+        import json
+        self.human.initialize("operator","example-long-passphrase")
+        status, headers, _ = self.request("/login", {"username":"operator","password":"example-long-passphrase"})
+        self.assertEqual(status,303)
+        cookie=headers["Set-Cookie"].split(";",1)[0]
+        self.store.create_folder("first")
+        self.store.create_folder("second")
+        self.store.put("first","fixture","fixture-value")
+        _, regular=self.store.issue("*","non-admin","read_write",1)
+        def admin_form(path, fields):
+            _,_,page=self.request("/",headers={"Cookie":cookie})
+            csrf=re.search(r'name="csrf"\s+value="([^"]+)',page)[1]
+            return self.request(path,{**fields,"csrf":csrf},{"Cookie":cookie})
+        fields={"label":"management","ttl_hours":"1"}
+        self.assertEqual(admin_form("/admin-tokens",fields)[0],404)
+        status,h,page=admin_form("/admin-tokens",{**fields,"confirm_admin":"yes"})
+        self.assertEqual(status,200)
+        self.assertIn("no-store",h["Cache-Control"])
+        management=re.search(r"sasadm_[A-Za-z0-9_-]{43}",page)[0]
+        self.assertNotIn(management,self.request("/",headers={"Cookie":cookie})[2])
+        management_id=self.store.tokens(admin=True)[0]["id"]
+        def api(path, body, bearer=management, extra=None):
+            return self.request("/api/v1/"+path,json.dumps(body),
+               {"Content-Type":"application/json","Authorization":"Bearer "+bearer,**(extra or {})})
+        self.assertEqual(api("tokens/list",{}, regular)[0],403)
+        self.assertEqual(api("tokens/list",{}, extra={"Origin":self.origin})[0],403)
+        self.assertEqual(self.request("/api/v1/tokens/list","{}",{"Cookie":cookie,"Content-Type":"application/json"})[0],401)
+        self.assertEqual(api("get",{"folder":"first","name":"fixture"})[0],403)
+        self.assertEqual(api("put",{"folder":"first","name":"fixture","value":"no"})[0],403)
+        data={"folders":["first"],"label":"reader","access":"read","ttl_hours":1}
+        self.assertEqual(api("tokens/create",{**data,"access":"admin"})[0],400)
+        self.assertEqual(api("tokens/create",{**data,"folders":"*"})[0],400)
+        status,h,body=api("tokens/create",data)
+        self.assertEqual(status,201)
+        self.assertIn("no-store",h["Cache-Control"])
+        reader=json.loads(body)
+        self.assertEqual(api("get",{"folder":"first","name":"fixture"},reader["token"])[0],200)
+        self.assertEqual(api("get",{"folder":"second","name":"fixture"},reader["token"])[0],403)
+        self.assertEqual(api("tokens/revoke",{"id":management_id})[0],404)
+        status,_,body=api("tokens/list",{})
+        self.assertEqual(status,200)
+        self.assertNotIn(management_id,body)
+        self.assertNotIn(reader["token"],body)
+        self.assertEqual(api("tokens/revoke",{"id":reader["id"]})[0],200)
+        self.assertEqual(api("get",{"folder":"first","name":"fixture"},reader["token"])[0],403)
+        self.assertEqual(admin_form("/admin-revoke",{"id":management_id})[0],200)
+        self.assertEqual(api("tokens/list",{})[0],403)
+
+    def test_admin_expiration_and_explicit_non_expiration(self):
+        now=int(time.time())
+        self.store.clock=lambda: now
+        _, timed=self.store.issue_admin("short",1)
+        _, indefinite=self.store.issue_admin("persistent",None)
+        self.assertTrue(self.store.can_manage_tokens(timed))
+        self.store.clock=lambda: now+3600
+        self.assertFalse(self.store.can_manage_tokens(timed))
+        self.assertTrue(self.store.can_manage_tokens(indefinite))

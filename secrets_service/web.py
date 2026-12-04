@@ -224,7 +224,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             folders=store.folders()
             if selected not in folders: selected=folders[0] if folders else ""
             self.response(status,render(csrf,folders,selected,store.names(selected) if selected else [],
-                                        store.tokens(),notice=translate(notice,self.language()),issued=issued,lang=self.language()))
+                                        store.tokens(),admin_tokens=store.tokens(admin=True),notice=translate(notice,self.language()),issued=issued,lang=self.language()))
 
         def do_GET(self):
             if not self.gate():
@@ -254,7 +254,9 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
         def api(self):
             if self.headers.get_all("Origin") is not None:
                 return self.json(403,{"error":"api_client_required"})
-            if self.path not in ("/api/v1/get","/api/v1/put"):
+            admin_action = {"/api/v1/tokens/list":"list","/api/v1/tokens/create":"create",
+                            "/api/v1/tokens/revoke":"revoke"}.get(self.path)
+            if not admin_action and self.path not in ("/api/v1/get","/api/v1/put"):
                 return self.json(404,{"error":"not_found"})
             values=self.headers.get_all("Authorization") or []
             if len(values)!=1 or not values[0].startswith("Bearer ") or len(values[0])>128:
@@ -262,6 +264,28 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             op="read" if self.path.endswith("/get") else "write"
             try:
                 form=self.read_form("application/json",131_072)
+                if admin_action:
+                    with changes:
+                        if not store.can_manage_tokens(values[0][7:]):
+                            return self.json(403,{"error":"denied"})
+                        if admin_action=="list" and not form:
+                            return self.json(200,{"tokens":store.tokens()})
+                        if admin_action=="revoke" and set(form)=={"id"}:
+                            store.revoke(form["id"])
+                            return self.json(200,{"revoked":True})
+                        if admin_action=="create" and set(form) in (
+                                {"folders","label","access","ttl_hours"},
+                                {"folders","label","access","ttl_hours","confirm_all"}):
+                            folders=form["folders"]
+                            if folders=="*" and form.get("confirm_all") is True:
+                                scope="*"
+                            elif isinstance(folders,list) and "confirm_all" not in form:
+                                scope=folders
+                            else:
+                                raise ValueError()
+                            token_id,bearer=store.issue(scope,form["label"],form["access"],form["ttl_hours"])
+                            return self.json(201,{"id":token_id,"token":bearer})
+                        raise ValueError()
                 if set(form)!=( {"folder","name"} if op=="read" else {"folder","name","value"}) or any(not isinstance(v,str) for v in form.values()):
                     raise ValueError()
                 folder,name=form["folder"],form["name"]
@@ -336,6 +360,14 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     ttl=None if indefinite=="yes" else int(form["ttl_hours"])
                     with changes: issued=store.issue(scope,form["label"],form["access"],ttl)
                     notice="Token aangemaakt. Dit is de enige keer dat je de waarde ziet."
+                elif self.path=="/admin-tokens" and {"label","ttl_hours","confirm_admin"}<=set(form)<={"label","ttl_hours","confirm_admin","no_expiry"}:
+                    if form["confirm_admin"]!="yes" or form.get("no_expiry") not in (None,"yes"):raise ValueError()
+                    ttl=None if form.get("no_expiry")=="yes" else int(form["ttl_hours"])
+                    with changes: issued=store.issue_admin(form["label"],ttl)
+                    notice="Token aangemaakt. Dit is de enige keer dat je de waarde ziet."
+                elif self.path=="/admin-revoke" and set(form)=={"id"}:
+                    with changes:store.revoke(form["id"],admin=True)
+                    notice="Token ingetrokken."
                 elif self.path=="/revoke" and set(form)=={"id"}:
                     with changes:store.revoke(form["id"])
                     notice="Token ingetrokken."

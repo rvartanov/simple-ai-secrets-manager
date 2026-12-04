@@ -28,3 +28,5 @@ Choose a strong passphrase at the prompt. Open `http://127.0.0.1:8888/` on the s
 - [Changelog](CHANGELOG.md)
 
 This is beta software. No license has been selected. This repository is intended for code, documentation and synthetic fixtures only: never commit live credentials, local configuration, vault data, backups or operational histories.
+
+Operators can [manage regular tokens through the API](docs/api.md) using a separate revocable admin token.

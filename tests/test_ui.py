@@ -43,7 +43,8 @@ class UITest(TestCase):
         self.assertNotIn("script", doc.tags)
         self.assertEqual(doc.forms,[("/language", "post", {"csrf":"csrf-demo","folder":"","lang":None}),
                                     ("/logout", "post", {"csrf":"csrf-demo"}),
-                                    ("/folders", "post", {"csrf":"csrf-demo","name":None})])
+                                    ("/folders", "post", {"csrf":"csrf-demo","name":None}),
+                                    ("/admin-tokens", "post", {"csrf":"csrf-demo","label":None,"ttl_hours":"1","no_expiry":"yes","confirm_admin":"yes"})])
         self.assertIn("/style/tokens.css", doc.href)
         self.assertIn("/style/base.css", doc.href)
         self.assertIn("niet automatisch meegenomen", html)
@@ -59,7 +60,7 @@ class UITest(TestCase):
         html = render("csrf-demo",[folder,"other"],folder,["sleutel"],records)
         doc = Inspector(html)
         forms = {a: (m, f) for a,m,f in doc.forms}
-        self.assertEqual(set(forms),{"/language","/logout","/folders","/secrets","/tokens","/revoke"})
+        self.assertEqual(set(forms),{"/language","/logout","/folders","/secrets","/tokens","/revoke","/admin-tokens"})
         self.assertTrue(all(m=="post" and f.get("csrf")=="csrf-demo" for m,f in forms.values()))
         self.assertEqual(forms["/secrets"][1],{"csrf":"csrf-demo","folder":folder,"name":None,"value":None})
         fields = [attrs for action, attrs in doc.inputs if action == "/tokens"]
@@ -101,7 +102,7 @@ class UITest(TestCase):
 
     def test_unknown_folder_does_not_render_write_forms_or_names(self):
         html=render("csrf",["ok"],"unknown",["not-shown"],[])
-        self.assertEqual(len(Inspector(html).forms),3)
+        self.assertEqual(len(Inspector(html).forms),4)
         self.assertNotIn("not-shown",html)
 
     def test_all_scope_listed_on_each_folder_without_implicit_prefix(self):

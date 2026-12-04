@@ -41,3 +41,5 @@ Use the **exact HTTPS authority** (hostname and port if non-default) ending in `
 By default the service keeps the vault master in an owner-private local file. A systemd deployment can inject an **exactly 32-byte** credential named `vault-master` through systemd's credential directory. Provide that credential before initializing the vault's storage mode in production; do not swap a different master into an existing vault. Preserve the matching key and database in a controlled backup/recovery arrangement; losing the key makes the encrypted records unreadable. Keep backup copies encrypted and test recovery in an isolated location without replacing live data.
 
 The [security model](../SECURITY.md) explains what this does and does not protect.
+
+Operators can [manage regular tokens through the API](api.md) using a separate revocable admin token.

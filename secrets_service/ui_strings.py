@@ -3,6 +3,11 @@
 EN = {
     "Geen geldige datum": "Invalid date",
     "Niet opgegeven": "Not specified",
+    "Beheerderstokens": "Admin tokens",
+    "Met dit token kun je via de API gewone tokens maken, bekijken en intrekken.": "Use this token to create, list, and revoke regular tokens through the API.",
+    "Een beheerderstoken kan toegang tot alle mappen uitgeven. Gebruik het alleen voor vertrouwd beheer.": "An admin token can issue access to all folders. Use it only for trusted administration.",
+    "Ik geef dit token het recht om andere tokens te beheren.": "I grant this token permission to manage other tokens.",
+    "Beheerderstoken maken": "Create admin token",
     "Nieuw toegangstoken": "New access token",
     "Kopieer het nu. Na het verlaten van deze pagina kun je het niet terugzien. ": "Copy it now. You cannot see it again after leaving this page. ",
     "Geef het alleen aan de bedoelde app of AI-agent en deel het niet in gewone chat.": "Give it only to the intended app or AI agent, and do not share it in ordinary chat.",

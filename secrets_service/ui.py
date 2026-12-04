@@ -164,7 +164,34 @@ def _tokens(csrf, folders, selected, tokens, t, lang):
             f'<h3 class="spaced">{t("Eerder uitgegeven")}</h3>' + listing + '</section>')
 
 
-def render(csrf, folders, selected, names, tokens, notice="", issued=None, lang="nl"):
+def _admin_tokens(csrf, tokens, t, lang):
+    rows = []
+    for token in tokens:
+        revoked = token["revoked"]
+        timing = (t("Ingetrokken") if revoked else t("Geen vervaldatum") if token["never_expires"]
+                  else t("Verloopt") + ": " + _expiry(token["expires_at"], t, lang))
+        action = "" if revoked else (
+            '<form method="post" action="/admin-revoke">' + _hidden("csrf", csrf) + _hidden("id", token["id"])
+            + f'<button type="submit" class="secondary">{t("Intrekken")}</button></form>')
+        rows.append(f'<li><strong>{_escape(token["label"])}</strong><p class="meta">{timing}</p>{action}</li>')
+    listing = '<ul class="tokens">' + "".join(rows) + '</ul>'
+    return (
+        f'<section class="panel" aria-labelledby="admin-tokens"><h2 id="admin-tokens">{t("Beheerderstokens")}</h2>'
+        f'<p>{t("Met dit token kun je via de API gewone tokens maken, bekijken en intrekken.")}</p>'
+        f'<p class="muted">{t("Een beheerderstoken kan toegang tot alle mappen uitgeven. Gebruik het alleen voor vertrouwd beheer.")}</p>'
+        '<form method="post" action="/admin-tokens" autocomplete="off">' + _hidden("csrf", csrf)
+        + f'<label for="admin-label">{t("Label voor de agent of app")}</label><input id="admin-label" name="label" required>'
+        + f'<label for="admin-ttl">{t("Geldigheid in uren")}</label>'
+        '<input id="admin-ttl" name="ttl_hours" type="number" value="1" min="1" max="720" step="1">'
+        '<label class="choice"><input type="checkbox" name="no_expiry" value="yes">'
+        f'<span>{t("Geen vervaldatum")}</span></label>'
+        '<label class="choice"><input type="checkbox" name="confirm_admin" value="yes" required>'
+        f'<span>{t("Ik geef dit token het recht om andere tokens te beheren.")}</span></label>'
+        f'<button type="submit">{t("Beheerderstoken maken")}</button></form>'
+        f'<h3 class="spaced">{t("Eerder uitgegeven")}</h3>' + listing + '</section>')
+
+
+def render(csrf, folders, selected, names, tokens, notice="", issued=None, lang="nl", admin_tokens=()):
     """Render a page. Raw issued credential is included only in the optional result panel."""
     lang = lang if lang in ("nl", "en") else "en"
 
@@ -186,7 +213,7 @@ def render(csrf, folders, selected, names, tokens, notice="", issued=None, lang=
                 f'<button type="submit" class="ds-btn">{t("Toepassen")}</button></form>')
     navigation = (f'<div class="topbar"><nav aria-label="{t("Hoofdnavigatie")}"><a href="#folders">{t("Mappen")}</a>'
                   + (f'<a href="#secrets">{t("Geheimen")}</a><a href="#tokens">{t("Agenttoegang")}</a>' if active else "")
-                  + language + '<form method="post" action="/logout">' + _hidden("csrf", csrf)
+                  + f'<a href="#admin-tokens">{t("Beheerderstokens")}</a>' + language + '<form method="post" action="/logout">' + _hidden("csrf", csrf)
                   + f'<button type="submit" class="ds-btn">{t("Uitloggen")}</button></form></nav></div>')
     status = (f'<p class="notice" role="status">{_escape(notice)}</p>' if notice else "")
     if active:
@@ -194,6 +221,7 @@ def render(csrf, folders, selected, names, tokens, notice="", issued=None, lang=
                 '<div class="grid">' + _secrets(csrf, selected, names, t) + _tokens(csrf, folders, selected, tokens, t, lang) + '</div>')
     else:
         body = f'<p class="panel muted">{t("Maak of selecteer een map om geheimen en toegang te beheren.")}</p>'
+    body += _admin_tokens(csrf, admin_tokens, t, lang)
     return (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             '<title>Simple AI Secrets Manager</title><link rel="icon" href="/icon.png" type="image/png">'

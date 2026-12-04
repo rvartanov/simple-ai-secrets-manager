@@ -27,6 +27,7 @@ _MIN_TTL, _MAX_TTL = 1, 720
 _NEVER_EXPIRES = -1  # Authenticated sentinel; existing SQLite schema stays unchanged.
 _MAX_SCOPE_FOLDERS, _MAX_SCOPE_BLOB = 128, 72_000
 _TOKEN = re.compile(r"sas_[A-Za-z0-9_-]{43}", re.ASCII)
+_ADMIN_TOKEN = re.compile(r"sasadm_[A-Za-z0-9_-]{43}", re.ASCII)
 _TOKEN_ID = re.compile(r"[a-f0-9]{32}", re.ASCII)
 _ACCESS = {"read":"read", "write":"write", "read_write":"read_write", "read-write":"read_write"}
 _DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -45,6 +46,7 @@ _SCHEMA = (
        access TEXT NOT NULL CHECK(access IN ('read','write','read_write')),
        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER, auth BLOB NOT NULL)""",
 )
+_ADMIN_SCHEMA = _SCHEMA[-1].replace("CREATE TABLE tokens", "CREATE TABLE IF NOT EXISTS admin_tokens", 1)
 
 
 def _label(value, *, segments=False):
@@ -241,6 +243,7 @@ class Store:
                 row = conn.execute("SELECT proof FROM settings WHERE id=1").fetchone()
                 if not row or self._open(b"key-proof",b"",row[0]) != _MARKER:
                     raise ValueError("Invalid database key proof.")
+            conn.execute(_ADMIN_SCHEMA)
 
     def _folder_name(self,name):
         name = _label(name,segments=True)
@@ -330,14 +333,15 @@ class Store:
             raise ValueError("Invalid stored token scope.") from None
         return scope
 
-    def _token_auth(self,token_id,digest,scope,access,created,expires,revoked):
+    def _token_auth(self,token_id,digest,scope,access,created,expires,revoked,*,admin=False):
         # Authentication covers the entire encrypted canonical scope and the
         # exact bearer hash/rights/timing. It is not a token issuance oracle.
         packed = struct.pack("!Iqq?q",len(scope),created,expires,revoked is not None,revoked or 0)
-        return hmac.digest(self._auth,_MARKER+b":token:"+token_id.encode("ascii")+digest
+        domain = b":admin-token:" if admin else b":token:"
+        return hmac.digest(self._auth,_MARKER+domain+token_id.encode("ascii")+digest
                            +packed+scope+access.encode("ascii"),"sha256")
 
-    def _token_valid(self,row):
+    def _token_valid(self,row,*,admin=False):
         try:
             if (not _TOKEN_ID.fullmatch(row["id"]) or not isinstance(row["bearer_hash"],bytes)
                     or len(row["bearer_hash"])!=32 or not isinstance(row["scope"],bytes)
@@ -345,12 +349,18 @@ class Store:
                     or row["access"] not in ("read","write","read_write")):
                 return False
             expected = self._token_auth(row["id"],row["bearer_hash"],row["scope"],row["access"],
-                                        row["created_at"],row["expires_at"],row["revoked_at"])
+                                        row["created_at"],row["expires_at"],row["revoked_at"],admin=admin)
             return hmac.compare_digest(expected,row["auth"])
         except (TypeError,ValueError,AttributeError,struct.error):
             return False
 
     def issue(self,folder,label,access,ttl_hours):
+        return self._issue(folder,label,access,ttl_hours)
+
+    def issue_admin(self,label,ttl_hours):
+        return self._issue("*",label,"write",ttl_hours,admin=True)
+
+    def _issue(self,folder,label,access,ttl_hours,*,admin=False):
         scope = self._scope(folder)
         _label(label)
         if not isinstance(access,str) or access not in _ACCESS:
@@ -359,7 +369,7 @@ class Store:
             raise ValueError("Token expiry must be between 1 and 720 hours.")
         now = int(self.clock())
         token_id = secrets.token_hex(16)
-        token = "sas_"+secrets.token_urlsafe(32)
+        token = ("sasadm_" if admin else "sas_")+secrets.token_urlsafe(32)
         digest = hashlib.sha256(token.encode("ascii")).digest()
         access = _ACCESS[access]
         expires = _NEVER_EXPIRES if ttl_hours is None else now+ttl_hours*3600
@@ -369,22 +379,24 @@ class Store:
             if scope != "*":
                 for folder_name in scope:
                     self._existing(conn,self._folder_index(folder_name))
-            conn.execute("""INSERT INTO tokens
+            table = "admin_tokens" if admin else "tokens"
+            conn.execute(f"""INSERT INTO {table}
                          (id,bearer_hash,scope,label,access,created_at,expires_at,auth)
                          VALUES (?,?,?,?,?,?,?,?)""",
                          (token_id,digest,sealed,self._blob(b"token-label",key,label.encode("utf-8")),
-                          access,now,expires,self._token_auth(token_id,digest,sealed,access,now,expires,None)))
+                          access,now,expires,self._token_auth(token_id,digest,sealed,access,now,expires,None,admin=admin)))
         return token_id,token
 
-    def tokens(self):
+    def tokens(self,*,admin=False):
+        table = "admin_tokens" if admin else "tokens"
         with self._connection() as conn:
-            rows = conn.execute("SELECT * FROM tokens ORDER BY created_at DESC,id")
+            rows = conn.execute(f"SELECT * FROM {table} ORDER BY created_at DESC,id")
             result = []
             for row in rows:
-                if not self._token_valid(row):
+                if not self._token_valid(row,admin=admin):
                     raise ValueError("Invalid stored token authorization.")
                 scope = self._opened_scope(row)
-                result.append({"id":row["id"],
+                result.append({"id":row["id"],"kind":"admin" if admin else "agent",
                                "folder":"*" if scope == "*" else ", ".join(scope),
                                "folders":[] if scope == "*" else scope,
                                "all_folders":scope == "*",
@@ -395,20 +407,31 @@ class Store:
                                "revoked":row["revoked_at"] is not None})
             return result
 
-    def revoke(self,token_id):
+    def revoke(self,token_id,*,admin=False):
         if not isinstance(token_id,str) or not _TOKEN_ID.fullmatch(token_id):
             raise ValueError("Invalid token ID.")
+        table = "admin_tokens" if admin else "tokens"
         with self._connection(write=True) as conn:
-            row = conn.execute("SELECT * FROM tokens WHERE id=?",(token_id,)).fetchone()
+            row = conn.execute(f"SELECT * FROM {table} WHERE id=?",(token_id,)).fetchone()
             if not row:
                 raise KeyError("Token not found.")
-            if not self._token_valid(row):
+            if not self._token_valid(row,admin=admin):
                 raise ValueError("Invalid stored token authorization.")
             if row["revoked_at"] is None:
                 now = int(self.clock())
                 proof = self._token_auth(token_id,row["bearer_hash"],row["scope"],row["access"],
-                                         row["created_at"],row["expires_at"],now)
-                conn.execute("UPDATE tokens SET revoked_at=?,auth=? WHERE id=?",(now,proof,token_id))
+                                         row["created_at"],row["expires_at"],now,admin=admin)
+                conn.execute(f"UPDATE {table} SET revoked_at=?,auth=? WHERE id=?",(now,proof,token_id))
+
+    def can_manage_tokens(self,bearer):
+        if not isinstance(bearer,str) or not _ADMIN_TOKEN.fullmatch(bearer):
+            return False
+        digest = hashlib.sha256(bearer.encode("ascii")).digest()
+        with self._connection() as conn:
+            row = conn.execute("""SELECT * FROM admin_tokens WHERE bearer_hash=?
+                               AND (expires_at=? OR expires_at>?) AND revoked_at IS NULL""",
+                               (digest,_NEVER_EXPIRES,int(self.clock()))).fetchone()
+            return bool(row and self._token_valid(row,admin=True))
 
     def grant(self,bearer,folder,required):
         if not isinstance(bearer,str) or not _TOKEN.fullmatch(bearer) or required not in ("read","write"):

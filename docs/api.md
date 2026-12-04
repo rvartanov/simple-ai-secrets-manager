@@ -34,3 +34,24 @@ Authorization: Bearer EXAMPLE-NOT-A-REAL-TOKEN
 ```
 
 Use an HTTP client that sets `Content-Length`. Handle a missing bearer token (401), denied request (403), missing secret (404), invalid request (400) and unavailable vault (503) without including any secret in diagnostic output. Expired and revoked tokens are denied.
+
+## Token administration
+
+A human operator can create an **Admin token** on the management page. It defaults to
+one hour and may explicitly be issued without expiration. Treat it as sensitive:
+it can issue access to any folder, including all current and future folders. It
+cannot directly read or write secrets, issue or revoke other admin tokens, or sign
+in as a human. Normal agent tokens cannot use these endpoints.
+
+Use the same HTTPS API and Bearer header. All calls are POST with JSON:
+
+- `/api/v1/tokens/list`: send `{}`; returns regular token metadata, never token values.
+- `/api/v1/tokens/create`: for example
+  `{"folders":["Automation"],"label":"job","access":"read","ttl_hours":1}`.
+  Rights are `read`, `write` or `read_write`; use `null` for no expiration. For every
+  current and future folder, send `"folders":"*","confirm_all":true`. The 201 response
+  contains the `id` and the one-time `token` value.
+- `/api/v1/tokens/revoke`: send `{"id":"<regular-token-id>"}`.
+
+Revoking an admin token in the human UI does not automatically revoke regular
+tokens it already created; revoke those separately if needed.
