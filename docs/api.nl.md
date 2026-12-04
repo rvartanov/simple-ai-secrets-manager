@@ -2,7 +2,7 @@
 
 [Terug naar README](../README.nl.md) · [English](api.md)
 
-Gebruik een vervallend agenttoken dat de beheerder heeft uitgegeven. Beide endpoints ontvangen JSON via HTTP POST, met `Content-Type: application/json` en `Authorization: Bearer <agenttoken>`. De API is voor programmatische clients. Stuur geen browserheader `Origin` of menselijke sessiecookie mee. Log geen requestheaders, bodies of leesresultaten. Werk lokaal of via een goedgekeurde privé-HTTPS-route.
+Gebruik een agenttoken dat de beheerder heeft uitgegeven. Beide endpoints ontvangen JSON via HTTP POST, met `Content-Type: application/json` en `Authorization: Bearer <agenttoken>`. De API is voor programmatische clients. Stuur geen browserheader `Origin` of menselijke sessiecookie mee. Log geen requestheaders, bodies of leesresultaten. Werk lokaal of via een goedgekeurde privé-HTTPS-route.
 
 | Methode en pad | Exacte velden (tekst) | Antwoord bij succes |
 | --- | --- | --- |

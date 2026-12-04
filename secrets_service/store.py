@@ -24,6 +24,7 @@ _VERSION = 2
 _MARKER = b"simple-ai-secrets-manager:store:v2"
 _MAX_VALUE = 64 * 1024
 _MIN_TTL, _MAX_TTL = 1, 720
+_NEVER_EXPIRES = -1  # Authenticated sentinel; existing SQLite schema stays unchanged.
 _MAX_SCOPE_FOLDERS, _MAX_SCOPE_BLOB = 128, 72_000
 _TOKEN = re.compile(r"sas_[A-Za-z0-9_-]{43}", re.ASCII)
 _TOKEN_ID = re.compile(r"[a-f0-9]{32}", re.ASCII)
@@ -354,14 +355,14 @@ class Store:
         _label(label)
         if not isinstance(access,str) or access not in _ACCESS:
             raise ValueError("Invalid token access.")
-        if type(ttl_hours) is not int or not _MIN_TTL <= ttl_hours <= _MAX_TTL:
+        if ttl_hours is not None and (type(ttl_hours) is not int or not _MIN_TTL <= ttl_hours <= _MAX_TTL):
             raise ValueError("Token expiry must be between 1 and 720 hours.")
         now = int(self.clock())
         token_id = secrets.token_hex(16)
         token = "sas_"+secrets.token_urlsafe(32)
         digest = hashlib.sha256(token.encode("ascii")).digest()
         access = _ACCESS[access]
-        expires = now+ttl_hours*3600
+        expires = _NEVER_EXPIRES if ttl_hours is None else now+ttl_hours*3600
         key = token_id.encode("ascii")
         sealed = self._blob(b"token-scope",key,self._encode_scope(scope))
         with self._connection(write=True) as conn:
@@ -389,7 +390,8 @@ class Store:
                                "all_folders":scope == "*",
                                "label":self._open(b"token-label",row["id"].encode("ascii"),row["label"]).decode("utf-8"),
                                "access":row["access"],"created_at":row["created_at"],
-                               "expires_at":row["expires_at"],"revoked_at":row["revoked_at"],
+                               "expires_at":None if row["expires_at"] == _NEVER_EXPIRES else row["expires_at"],
+                               "never_expires":row["expires_at"] == _NEVER_EXPIRES, "revoked_at":row["revoked_at"],
                                "revoked":row["revoked_at"] is not None})
             return result
 
@@ -418,8 +420,8 @@ class Store:
         digest = hashlib.sha256(bearer.encode("ascii")).digest()
         with self._connection() as conn:
             row = conn.execute("""SELECT * FROM tokens WHERE bearer_hash=?
-                               AND expires_at>? AND revoked_at IS NULL""",
-                               (digest,int(self.clock()))).fetchone()
+                               AND (expires_at=? OR expires_at>?) AND revoked_at IS NULL""",
+                               (digest,_NEVER_EXPIRES,int(self.clock()))).fetchone()
             if not row or not self._token_valid(row) or row["access"] not in ("read_write",required):
                 return False
             try:

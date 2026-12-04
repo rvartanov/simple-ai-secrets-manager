@@ -5,7 +5,7 @@
 ## 0.0.1 beta
 
 - Initial Linux release: local operator login and folder-based secrets vault.
-- Expiring agent API access with exact-folder or explicit all-folder scope, separate read/write permissions and revocation.
+- Agent API access with expiring or explicitly non-expiring tokens with exact-folder or explicit all-folder scope, separate read/write permissions and revocation.
 - AES-GCM encryption of secret names and values at rest, optional systemd master credential and guarded private Tailscale Serve option.
 - English and Dutch operator interface and documentation.
 

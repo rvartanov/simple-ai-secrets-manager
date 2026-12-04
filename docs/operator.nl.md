@@ -20,7 +20,7 @@ De beheerinterface gebruikt een wachtwoord en een sessiecookie. Is Nederlands de
 
 1. Maak een map en gebruik fictieve geheimen voor de eerste test.
 2. Maak één token per agent of taak. Selecteer één of meer **exacte** mappen. Kies alleen alle mappen als de agent ook **toekomstige mappen** moet kunnen gebruiken.
-3. Kies `read` (lezen), `write` (schrijven) of `read_write` (beide) en een vervaltijd van **1–720 uur**. Een schrijftoken kan geen waarden uitlezen.
+3. Kies `read` (lezen), `write` (schrijven) of `read_write` (beide) en een vervaltijd van **1–720 uur** (standaard 24), of kies expliciet **Geen vervaldatum** voor een vaste koppeling. Een schrijftoken kan geen waarden uitlezen.
 4. Kopieer het volledige token één keer bij het aanmaken. Gebruik je goedgekeurde methode voor het delen van geheimen. Zet het niet in chat, Git of logs. Een verloren token kun je niet opnieuw uit de lijst opvragen.
 5. Trek een afgerond of blootgesteld token in de interface in en maak zo nodig een nieuw. Als een client al een waarde heeft opgehaald en die mogelijk is uitgelekt, vernieuw dan ook de onderliggende waarde bij de aanbieder.
 

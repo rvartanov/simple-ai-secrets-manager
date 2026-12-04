@@ -323,7 +323,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     notice="Map aangemaakt."
                 elif self.path=="/secrets" and set(form)=={"folder","name","value"}:
                     store.put(selected,form["name"],form["value"]);notice="Geheim opgeslagen."
-                elif self.path=="/tokens" and {"scope","label","access","ttl_hours"}<=set(form)<={"scope","label","access","ttl_hours","folders","confirm_all"}:
+                elif self.path=="/tokens" and {"scope","label","access","ttl_hours"}<=set(form)<={"scope","label","access","ttl_hours","folders","confirm_all","no_expiry"}:
                     folders=form.get("folders",[])
                     if form["scope"]=="all" and form.get("confirm_all")=="yes" and not folders:
                         scope="*"
@@ -331,7 +331,10 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                         scope=folders
                         selected=folders[0]
                     else:raise ValueError()
-                    with changes: issued=store.issue(scope,form["label"],form["access"],int(form["ttl_hours"]))
+                    indefinite=form.get("no_expiry")
+                    if indefinite not in (None,"yes"):raise ValueError()
+                    ttl=None if indefinite=="yes" else int(form["ttl_hours"])
+                    with changes: issued=store.issue(scope,form["label"],form["access"],ttl)
                     notice="Token aangemaakt. Dit is de enige keer dat je de waarde ziet."
                 elif self.path=="/revoke" and set(form)=={"id"}:
                     with changes:store.revoke(form["id"])

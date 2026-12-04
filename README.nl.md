@@ -19,7 +19,7 @@ python -m secrets_service init --data "$STATE" --user admin
 python -m secrets_service serve --data "$STATE"
 ```
 
-Kies bij de prompt een sterke wachtwoordzin. Open op dezelfde host `http://127.0.0.1:8888/`, meld je aan, maak een map en voeg een geheim toe. Kies bij het token de kleinste rechten en benodigde mappen, stel een vervaltijd in en kopieer het token wanneer het verschijnt. Test eerst met een fictieve waarde. Lees voor toegang op afstand eerst de [beheerhandleiding](docs/operator.nl.md).
+Kies bij de prompt een sterke wachtwoordzin. Open op dezelfde host `http://127.0.0.1:8888/`, meld je aan, maak een map en voeg een geheim toe. Kies bij het token de kleinste rechten en benodigde mappen, stel een vervaltijd in (standaard 24 uur) of kies expliciet **Geen vervaldatum** en kopieer het token wanneer het verschijnt. Test eerst met een fictieve waarde. Lees voor toegang op afstand eerst de [beheerhandleiding](docs/operator.nl.md).
 
 - [Introductie en grenzen](docs/intro.nl.md)
 - [Beheerhandleiding](docs/operator.nl.md)

@@ -28,6 +28,8 @@ EN = {
     "Intrekken": "Revoke",
     "Recht": "Permission",
     "Ingetrokken": "Revoked",
+    "Geen vervaldatum": "No expiration",
+    "Vink dit alleen aan voor een vaste koppeling. Het aantal uren telt dan niet. Trek het token in zodra het niet meer nodig is.": "Select only for a long-running integration. The hour setting is then ignored. Revoke the token when it is no longer needed.",
     "Verloopt": "Expires",
     "Bereik": "Scope",
     "Tokens voor deze map": "Tokens for this folder",

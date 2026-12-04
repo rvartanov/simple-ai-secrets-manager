@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Nederlands](api.nl.md)
 
-Use an expiring agent token issued by the human operator. Both endpoints take JSON over HTTP POST, with `Content-Type: application/json` and `Authorization: Bearer <agent token>`. The API is for programmatic clients; do not add a browser `Origin` header or send a human session cookie. Do not log request headers, request bodies or read results. Run locally or use an approved private HTTPS route.
+Use an agent token issued by the human operator. Both endpoints take JSON over HTTP POST, with `Content-Type: application/json` and `Authorization: Bearer <agent token>`. The API is for programmatic clients; do not add a browser `Origin` header or send a human session cookie. Do not log request headers, request bodies or read results. Run locally or use an approved private HTTPS route.
 
 | Method and path | Exact fields (strings) | Successful response |
 | --- | --- | --- |

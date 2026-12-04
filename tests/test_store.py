@@ -56,6 +56,31 @@ class StoreTests(unittest.TestCase):
             self.assertNotIn("bearer_hash",row)
             self.assertIsInstance(row["expires_at"],int)
 
+    def test_non_expiring_tokens_use_an_explicit_scope_and_remain_revocable(self):
+        self.store.create_folder("jobs")
+        self.store.create_folder("other")
+        ident,permanent=self.store.issue("jobs","fixed connector","read",None)
+        expid,expiring=self.store.issue("jobs","ordinary","read",24)
+        for not_explicit in (0,-1,"never",True):
+            with self.assertRaises(ValueError):
+                self.store.issue("jobs","bad","read",not_explicit)
+        self.now+=10*365*24*3600
+        self.assertTrue(self.store.grant(permanent,"jobs","read"))
+        self.assertFalse(self.store.grant(permanent,"other","read"))
+        self.assertFalse(self.store.grant(permanent,"jobs","write"))
+        self.assertFalse(self.store.grant(expiring,"jobs","read"))
+        rows={r["id"]:r for r in self.store.tokens()}
+        self.assertTrue(rows[ident]["never_expires"])
+        self.assertIsNone(rows[ident]["expires_at"])
+        self.assertFalse(rows[expid]["never_expires"])
+        self.assertIsInstance(rows[expid]["expires_at"],int)
+        # Editing the stored expiry cannot widen another token without its MAC.
+        with sqlite3.connect(self.directory/"store.sqlite3") as conn:
+            conn.execute("UPDATE tokens SET expires_at=-1 WHERE id=?", (expid,))
+        self.assertFalse(self.store.grant(expiring,"jobs","read"))
+        self.store.revoke(ident)
+        self.assertFalse(self.store.grant(permanent,"jobs","read"))
+
     def test_no_plaintext_value_names_or_bearer_in_sqlite(self):
         folder = "Fixture-long-record-scope"
         name = "Fixture-long-private-entry"

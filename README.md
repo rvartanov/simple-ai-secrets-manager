@@ -19,7 +19,7 @@ python -m secrets_service init --data "$STATE" --user admin
 python -m secrets_service serve --data "$STATE"
 ```
 
-Choose a strong passphrase at the prompt. Open `http://127.0.0.1:8888/` on the same host, sign in, create a folder and add a secret. In the token screen, select the minimum permission and folders, set an expiry, and copy the token when shown. Test with a dummy value first. For remote use, read the [operator guide](docs/operator.md) before exposing any endpoint.
+Choose a strong passphrase at the prompt. Open `http://127.0.0.1:8888/` on the same host, sign in, create a folder and add a secret. In the token screen, select the minimum permission and folders, set an expiry (24 hours by default) or explicitly select **No expiration**, and copy the token when shown. Test with a dummy value first. For remote use, read the [operator guide](docs/operator.md) before exposing any endpoint.
 
 - [Introduction and scope](docs/intro.md)
 - [Operator guide](docs/operator.md)

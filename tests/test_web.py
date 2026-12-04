@@ -81,6 +81,17 @@ class Gateway(unittest.TestCase):
         self.assertEqual(api("get","one")[0],403)
         self.assertEqual(post("/tokens",{**f,"scope":"all","confirm_all":"yes"})[0],200)
         self.assertTrue(any(x["all_folders"] for x in self.store.tokens()))
+        page=self.request("/",headers={"Cookie":cookie})[2]
+        self.assertRegex(page, r'<input type="checkbox" name="no_expiry" value="yes">')
+        self.assertEqual(post("/tokens",{**f,"scope":"selected","folders":["one"],"ttl_hours":"","no_expiry":"invalid"})[0],400)
+        self.assertEqual(post("/tokens",{**f,"scope":"selected","folders":["one"],"ttl_hours":""})[0],400)
+        code,_,page=post("/tokens",{**f,"scope":"selected","folders":["one"],"ttl_hours":"","no_expiry":"yes"})
+        self.assertEqual(code,200)
+        self.assertIn("No expiration",page)
+        true_rows=[r for r in self.store.tokens() if r["never_expires"]]
+        self.assertEqual(len(true_rows),1)
+        self.assertEqual(true_rows[0]["folders"],["one"])
+        self.assertIsNone(true_rows[0]["expires_at"])
         code,h,_=post("/language",{"lang":"nl","folder":"one"})
         self.assertEqual(code,303)
         self.assertIn("sas_lang=nl",h["Set-Cookie"])

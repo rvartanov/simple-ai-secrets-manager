@@ -116,7 +116,8 @@ def _tokens(csrf, folders, selected, tokens, t, lang):
         rights = {"read": t("Lezen"), "write": t("Schrijven")}.get(token.get("access"), t("Onbekend"))
         revoked = bool(token.get("revoked"))
         expiry = _expiry(token.get("expires_at", token.get("expires")), t, lang)
-        timing = t("Ingetrokken") if revoked else t("Verloopt") + ": " + expiry
+        timing = (t("Ingetrokken") if revoked else t("Geen vervaldatum") if token.get("never_expires") is True
+                  else t("Verloopt") + ": " + expiry)
         action = ""
         if not revoked:
             action = ('<form method="post" action="/revoke">'
@@ -155,7 +156,10 @@ def _tokens(csrf, folders, selected, tokens, t, lang):
             '<select name="access" id="token-access" required>'
             f'<option value="read">{t("Lezen")}</option><option value="write">{t("Schrijven")}</option></select>'
             f'<label for="token-ttl">{t("Geldigheid in uren")}</label>'
-            '<input name="ttl_hours" id="token-ttl" type="number" value="24" min="1" step="1" required>'
+            '<input name="ttl_hours" id="token-ttl" type="number" value="24" min="1" max="720" step="1">'
+            '<label class="choice"><input type="checkbox" name="no_expiry" value="yes">'
+            f'<span>{t("Geen vervaldatum")}</span></label>'
+            f'<p class="meta">{t("Vink dit alleen aan voor een vaste koppeling. Het aantal uren telt dan niet. Trek het token in zodra het niet meer nodig is.")}</p>'
             f'<button type="submit">{t("Toegangstoken maken")}</button></form>'
             f'<h3 class="spaced">{t("Eerder uitgegeven")}</h3>' + listing + '</section>')
 

@@ -20,7 +20,7 @@ The human UI uses a password and a session cookie. It defaults to Dutch when the
 
 1. Create a folder and use dummy secrets for the first test.
 2. Create one token per agent or job. Select one or multiple **exact** folders. Choose all folders only if the agent should also access **future folders**.
-3. Choose `read`, `write` or `read_write` and an expiry of **1–720 hours**. A write-only token cannot read values.
+3. Choose `read`, `write` or `read_write` and an expiry of **1–720 hours** (default 24), or explicitly select **No expiration** for a long-running integration. A write-only token cannot read values.
 4. Copy the full token once at creation. Use your approved secure delivery mechanism; do not put it in chat, in Git or in logs. The token list is not a way to retrieve a lost token.
 5. Revoke a finished or exposed token in the UI and issue a new one if needed. If a reader retrieved a value before revocation, rotate that underlying value at its provider if exposure is suspected.
 
