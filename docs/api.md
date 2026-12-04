@@ -1,0 +1,36 @@
+# Agent API
+
+[Back to README](../README.md) · [Nederlands](api.nl.md)
+
+Use an expiring agent token issued by the human operator. Both endpoints take JSON over HTTP POST, with `Content-Type: application/json` and `Authorization: Bearer <agent token>`. The API is for programmatic clients; do not add a browser `Origin` header or send a human session cookie. Do not log request headers, request bodies or read results. Run locally or use an approved private HTTPS route.
+
+| Method and path | Exact fields (strings) | Successful response |
+| --- | --- | --- |
+| `POST /api/v1/get` | `folder`, `name` | `200 {"value":"…"}` |
+| `POST /api/v1/put` | `folder`, `name`, `value` | `200 {"saved":true}` |
+
+Folders and names are authorization-sensitive: use their exact names and do not expect discovery, wildcard folders or folder creation over the agent API. `put` can replace an existing value. A write-only token cannot read it back; prefer separate read and write tokens unless the job needs both.
+
+## Synthetic examples
+
+These are illustrative HTTP messages, not working credentials. In a real client inject the token via your approved secret-delivery mechanism, not via a Git file or command-line argument.
+
+```http
+POST /api/v1/get HTTP/1.1
+Host: 127.0.0.1:8888
+Content-Type: application/json
+Authorization: Bearer EXAMPLE-NOT-A-REAL-TOKEN
+
+{"folder":"demo","name":"example-service"}
+```
+
+```http
+POST /api/v1/put HTTP/1.1
+Host: 127.0.0.1:8888
+Content-Type: application/json
+Authorization: Bearer EXAMPLE-NOT-A-REAL-TOKEN
+
+{"folder":"demo","name":"example-service","value":"synthetic-demo-value"}
+```
+
+Use an HTTP client that sets `Content-Length`. Handle a missing bearer token (401), denied request (403), missing secret (404), invalid request (400) and unavailable vault (503) without including any secret in diagnostic output. Expired and revoked tokens are denied.

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=65"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simple-ai-secrets-manager"
+version = "0.0.1b1"
+description = "MegaVibe's small private secrets service with folder-scoped API access"
+requires-python = ">=3.10"
+dependencies = ["cryptography>=42"]
+readme = "README.md"
+
+[project.scripts]
+secrets-service = "secrets_service.web:main"
+
+[tool.setuptools]
+packages = ["secrets_service", "secrets_service.static"]
+
+[tool.setuptools.package-data]
+"secrets_service.static" = ["*.png", "*.css"]

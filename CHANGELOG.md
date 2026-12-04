@@ -1,0 +1,19 @@
+# Changelog
+
+[Nederlands](#nederlands)
+
+## 0.0.1 beta
+
+- Initial Linux release: local operator login and folder-based secrets vault.
+- Expiring agent API access with exact-folder or explicit all-folder scope, separate read/write permissions and revocation.
+- AES-GCM encryption of secret names and values at rest, optional systemd master credential and guarded private Tailscale Serve option.
+- English and Dutch operator interface and documentation.
+
+## Nederlands
+
+### 0.0.1 bèta
+
+- Eerste Linux-release: lokale beheerlogin en een kluis met mappen.
+- Tijdelijke agent-API-toegang voor exacte mappen of expliciet alle mappen, met aparte lees- en schrijfrechten en intrekking.
+- AES-GCM-versleuteling van opgeslagen geheimnamen en waarden, een optionele systemd-credential voor de hoofdsleutel en een afgeschermde privéoptie via Tailscale Serve.
+- Engelse en Nederlandse beheerinterface en documentatie.

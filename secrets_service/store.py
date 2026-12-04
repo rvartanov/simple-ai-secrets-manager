@@ -1,0 +1,432 @@
+"""Private SQLite state with AES-GCM envelopes and exact-folder bearer grants."""
+from contextlib import contextmanager
+import ctypes
+import errno
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import stat
+import struct
+import time
+import unicodedata
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+_DB = "store.sqlite3"
+_KEY = "master.key"
+_VERSION = 2
+_MARKER = b"simple-ai-secrets-manager:store:v2"
+_MAX_VALUE = 64 * 1024
+_MIN_TTL, _MAX_TTL = 1, 720
+_MAX_SCOPE_FOLDERS, _MAX_SCOPE_BLOB = 128, 72_000
+_TOKEN = re.compile(r"sas_[A-Za-z0-9_-]{43}", re.ASCII)
+_TOKEN_ID = re.compile(r"[a-f0-9]{32}", re.ASCII)
+_ACCESS = {"read":"read", "write":"write", "read_write":"read_write", "read-write":"read_write"}
+_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+_SCHEMA = (
+    "CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK(id=1), proof BLOB NOT NULL)",
+    "CREATE TABLE folders (idx BLOB PRIMARY KEY NOT NULL, name BLOB NOT NULL)",
+    """CREATE TABLE entries (
+       folder_idx BLOB NOT NULL REFERENCES folders(idx),
+       idx BLOB NOT NULL, name BLOB NOT NULL, value BLOB NOT NULL,
+       PRIMARY KEY(folder_idx, idx))""",
+    """CREATE TABLE tokens (
+       id TEXT PRIMARY KEY NOT NULL, bearer_hash BLOB NOT NULL UNIQUE,
+       scope BLOB NOT NULL, label BLOB NOT NULL,
+       access TEXT NOT NULL CHECK(access IN ('read','write','read_write')),
+       created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER, auth BLOB NOT NULL)""",
+)
+
+
+def _label(value, *, segments=False):
+    if (not isinstance(value,str) or not 1 <= len(value) <= 128 or value != value.strip()
+            or any(unicodedata.category(c).startswith("C") for c in value)):
+        raise ValueError("Invalid name.")
+    if segments and any(not part or part in (".","..") or part != part.strip() for part in value.split("/")):
+        raise ValueError("Invalid namespace segment.")
+    return value
+
+
+def _private_file(fd):
+    info = os.fstat(fd)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+        raise ValueError("State files must be private, regular, owner-only 0600 files.")
+    return info
+
+
+def _read_key(fd):
+    key_fd = os.open(_KEY,_FILE,dir_fd=fd)
+    with os.fdopen(key_fd,"rb") as file:
+        _private_file(file.fileno())
+        data = file.read(33)
+    if len(data)!=32:
+        raise ValueError("Invalid master key.")
+    return data
+
+
+def _publish_key(fd,temp):
+    # Linux no-replace rename publishes a fully written inode without the
+    # temporary hardlink count seen by another process during initialization.
+    library = ctypes.CDLL(None,use_errno=True)
+    rename = library.renameat2
+    rename.argtypes = [ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(fd,os.fsencode(temp),fd,os.fsencode(_KEY),1):
+        err = ctypes.get_errno()
+        if err == errno.EEXIST:
+            return False
+        raise OSError(err,os.strerror(err))
+    return True
+
+
+def _create_or_read_key(fd):
+    try:
+        return _read_key(fd)
+    except FileNotFoundError:
+        pass
+    try:
+        os.stat(_DB,dir_fd=fd,follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        # Another initializer may have completed between the two checks.
+        try:
+            return _read_key(fd)
+        except FileNotFoundError:
+            raise ValueError("Master key missing for the existing state; refusing to re-key.") from None
+    data = secrets.token_bytes(32)
+    temp = ".master-"+secrets.token_hex(16)
+    file_fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
+    try:
+        with os.fdopen(file_fd,"wb") as file:
+            os.fchmod(file.fileno(),0o600)
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        if _publish_key(fd,temp):
+            temp = None
+    finally:
+        if temp is not None:
+            os.unlink(temp,dir_fd=fd)
+        os.fsync(fd)
+    return _read_key(fd)
+
+
+def _db_file(fd):
+    try:
+        out = os.open(_DB,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
+    except FileExistsError:
+        out = os.open(_DB,_FILE,dir_fd=fd)
+        try:
+            _private_file(out)
+        finally:
+            os.close(out)
+    else:
+        try:
+            os.fchmod(out,0o600)
+            _private_file(out)
+            os.fsync(out)
+            os.fsync(fd)
+        finally:
+            os.close(out)
+
+
+class Store:
+    """One local vault, with an optionally injected 32-byte master key."""
+
+    def __init__(self,data_dir,*,master_key=None,clock=None):
+        self.data_dir = Path(data_dir).absolute()
+        if len(self.data_dir.parts)<2 or ".." in self.data_dir.parts:
+            raise ValueError("Invalid state directory.")
+        self.clock = time.time if clock is None else clock
+        with self._directory(create=True) as fd:
+            if master_key is None:
+                master_key = _create_or_read_key(fd)
+            if type(master_key) is not bytes or len(master_key)!=32:
+                raise ValueError("Master key must consist of exactly 32 bytes.")
+            _db_file(fd)
+        self._encryption = AESGCM(hmac.digest(master_key,b"secrets-service:v2:envelope-key","sha256"))
+        self._index = hmac.digest(master_key,b"secrets-service:v2:index-key","sha256")
+        self._auth = hmac.digest(master_key,b"secrets-service:v2:token-auth-key","sha256")
+        self._initialize()
+
+    @contextmanager
+    def _directory(self,*,create=False):
+        parts = self.data_dir.parts
+        fd = os.open(self.data_dir.anchor,_DIR)
+        try:
+            for component in parts[1:]:
+                try:
+                    child = os.open(component,_DIR,dir_fd=fd)
+                except FileNotFoundError:
+                    if not create:
+                        raise
+                    try:
+                        os.mkdir(component,0o700,dir_fd=fd)
+                    except FileExistsError:
+                        pass
+                    else:
+                        os.fsync(fd)
+                    child = os.open(component,_DIR,dir_fd=fd)
+                os.close(fd)
+                fd = child
+            info = os.fstat(fd)
+            if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise ValueError("State directory must be an owner-only 0700 directory.")
+            yield fd
+        finally:
+            os.close(fd)
+
+    @contextmanager
+    def _connection(self,*,write=False):
+        with self._directory() as fd:
+            # SQLite may create rollback sidecars. It is intentionally confined
+            # to the verified owner-only directory; no shared-writable state.
+            probe = os.open(_DB,_FILE,dir_fd=fd)
+            try:
+                _private_file(probe)
+            finally:
+                os.close(probe)
+            conn = sqlite3.connect(f"file:/proc/self/fd/{fd}/{_DB}?mode=rw",uri=True,
+                                   timeout=8,isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            try:
+                conn.execute("PRAGMA foreign_keys=ON")
+                conn.execute("PRAGMA trusted_schema=OFF")
+                conn.execute("PRAGMA temp_store=MEMORY")
+                if write:
+                    conn.execute("BEGIN IMMEDIATE")
+                yield conn
+                if write:
+                    conn.commit()
+            finally:
+                conn.close()
+
+    def _blob(self,kind,scope,raw):
+        aad = _MARKER+b":aad:"+kind+b":"+scope
+        nonce = secrets.token_bytes(12)
+        return nonce+self._encryption.encrypt(nonce,raw,aad)
+
+    def _open(self,kind,scope,blob):
+        aad = _MARKER+b":aad:"+kind+b":"+scope
+        try:
+            return self._encryption.decrypt(blob[:12],blob[12:],aad)
+        except (InvalidTag,ValueError):
+            raise ValueError("Stored credential failed authentication.") from None
+
+    def _initialize(self):
+        with self._connection(write=True) as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                tables = conn.execute("SELECT COUNT(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").fetchone()[0]
+                if tables:
+                    raise ValueError("Unrecognized database; refusing initialization.")
+                for ddl in _SCHEMA:
+                    conn.execute(ddl)
+                conn.execute("INSERT INTO settings (id,proof) VALUES (1,?)",(self._blob(b"key-proof",b"",_MARKER),))
+                conn.execute(f"PRAGMA user_version={_VERSION}")
+            elif version!=_VERSION:
+                raise ValueError("Unsupported database version.")
+            else:
+                row = conn.execute("SELECT proof FROM settings WHERE id=1").fetchone()
+                if not row or self._open(b"key-proof",b"",row[0]) != _MARKER:
+                    raise ValueError("Invalid database key proof.")
+
+    def _folder_name(self,name):
+        name = _label(name,segments=True)
+        if "*" in name.split("/"):
+            raise ValueError("Wildcard is reserved for an explicit all-folders grant.")
+        return name
+
+    def _folder_index(self,name):
+        return hmac.digest(self._index,b"folder:"+self._folder_name(name).encode("utf-8"),"sha256")
+
+    def _entry_index(self,folder,name):
+        return hmac.digest(self._index,b"entry:"+folder+_label(name,segments=True).encode("utf-8"),"sha256")
+
+    def _existing(self,conn,index):
+        if not conn.execute("SELECT 1 FROM folders WHERE idx=?",(index,)).fetchone():
+            raise KeyError("Folder not found.")
+
+    def folders(self):
+        with self._connection() as conn:
+            return sorted(self._open(b"folder-name",r["idx"],r["name"]).decode("utf-8")
+                          for r in conn.execute("SELECT idx,name FROM folders"))
+
+    def create_folder(self,name):
+        idx = self._folder_index(name)
+        with self._connection(write=True) as conn:
+            try:
+                conn.execute("INSERT INTO folders (idx,name) VALUES (?,?)",
+                             (idx,self._blob(b"folder-name",idx,name.encode("utf-8"))))
+            except sqlite3.IntegrityError:
+                raise ValueError("Folder already exists.") from None
+
+    def names(self,folder):
+        scope = self._folder_index(folder)
+        with self._connection() as conn:
+            self._existing(conn,scope)
+            return sorted(self._open(b"entry-name",scope+r["idx"],r["name"]).decode("utf-8")
+                          for r in conn.execute("SELECT idx,name FROM entries WHERE folder_idx=?",(scope,)))
+
+    def put(self,folder,name,value):
+        scope = self._folder_index(folder)
+        idx = self._entry_index(scope,name)
+        if not isinstance(value,str) or len(value)>_MAX_VALUE:
+            raise ValueError("Invalid or oversized secret value.")
+        try:
+            raw = value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("Secret value must be valid UTF-8.") from None
+        if len(raw)>_MAX_VALUE:
+            raise ValueError("Secret value exceeds the byte limit.")
+        with self._connection(write=True) as conn:
+            self._existing(conn,scope)
+            conn.execute("""INSERT INTO entries (folder_idx,idx,name,value) VALUES (?,?,?,?)
+                         ON CONFLICT(folder_idx,idx) DO UPDATE SET name=excluded.name,value=excluded.value""",
+                         (scope,idx,self._blob(b"entry-name",scope+idx,name.encode("utf-8")),
+                          self._blob(b"entry-value",scope+idx,raw)))
+
+    def get(self,folder,name):
+        scope = self._folder_index(folder)
+        idx = self._entry_index(scope,name)
+        with self._connection() as conn:
+            self._existing(conn,scope)
+            row = conn.execute("SELECT value FROM entries WHERE folder_idx=? AND idx=?",(scope,idx)).fetchone()
+            if not row:
+                raise KeyError("Secret not found.")
+            return self._open(b"entry-value",scope+idx,row["value"]).decode("utf-8")
+
+    def _scope(self,folder):
+        if isinstance(folder,str):
+            if folder == "*":
+                return "*"
+            folder = [folder]
+        if not isinstance(folder,(list,tuple)) or not 1 <= len(folder) <= _MAX_SCOPE_FOLDERS:
+            raise ValueError("Select one or more exact folders, or choose all folders explicitly.")
+        return sorted({self._folder_name(name) for name in folder})
+
+    def _encode_scope(self,scope):
+        return json.dumps(scope,ensure_ascii=False,separators=(",",":")).encode("utf-8")
+
+    def _opened_scope(self,row):
+        key = row["id"].encode("ascii")
+        raw = self._open(b"token-scope",key,row["scope"])
+        try:
+            scope = self._scope(json.loads(raw))
+            if self._encode_scope(scope) != raw:
+                raise ValueError
+        except (ValueError,TypeError):
+            raise ValueError("Invalid stored token scope.") from None
+        return scope
+
+    def _token_auth(self,token_id,digest,scope,access,created,expires,revoked):
+        # Authentication covers the entire encrypted canonical scope and the
+        # exact bearer hash/rights/timing. It is not a token issuance oracle.
+        packed = struct.pack("!Iqq?q",len(scope),created,expires,revoked is not None,revoked or 0)
+        return hmac.digest(self._auth,_MARKER+b":token:"+token_id.encode("ascii")+digest
+                           +packed+scope+access.encode("ascii"),"sha256")
+
+    def _token_valid(self,row):
+        try:
+            if (not _TOKEN_ID.fullmatch(row["id"]) or not isinstance(row["bearer_hash"],bytes)
+                    or len(row["bearer_hash"])!=32 or not isinstance(row["scope"],bytes)
+                    or not 28 <= len(row["scope"]) <= _MAX_SCOPE_BLOB
+                    or row["access"] not in ("read","write","read_write")):
+                return False
+            expected = self._token_auth(row["id"],row["bearer_hash"],row["scope"],row["access"],
+                                        row["created_at"],row["expires_at"],row["revoked_at"])
+            return hmac.compare_digest(expected,row["auth"])
+        except (TypeError,ValueError,AttributeError,struct.error):
+            return False
+
+    def issue(self,folder,label,access,ttl_hours):
+        scope = self._scope(folder)
+        _label(label)
+        if not isinstance(access,str) or access not in _ACCESS:
+            raise ValueError("Invalid token access.")
+        if type(ttl_hours) is not int or not _MIN_TTL <= ttl_hours <= _MAX_TTL:
+            raise ValueError("Token expiry must be between 1 and 720 hours.")
+        now = int(self.clock())
+        token_id = secrets.token_hex(16)
+        token = "sas_"+secrets.token_urlsafe(32)
+        digest = hashlib.sha256(token.encode("ascii")).digest()
+        access = _ACCESS[access]
+        expires = now+ttl_hours*3600
+        key = token_id.encode("ascii")
+        sealed = self._blob(b"token-scope",key,self._encode_scope(scope))
+        with self._connection(write=True) as conn:
+            if scope != "*":
+                for folder_name in scope:
+                    self._existing(conn,self._folder_index(folder_name))
+            conn.execute("""INSERT INTO tokens
+                         (id,bearer_hash,scope,label,access,created_at,expires_at,auth)
+                         VALUES (?,?,?,?,?,?,?,?)""",
+                         (token_id,digest,sealed,self._blob(b"token-label",key,label.encode("utf-8")),
+                          access,now,expires,self._token_auth(token_id,digest,sealed,access,now,expires,None)))
+        return token_id,token
+
+    def tokens(self):
+        with self._connection() as conn:
+            rows = conn.execute("SELECT * FROM tokens ORDER BY created_at DESC,id")
+            result = []
+            for row in rows:
+                if not self._token_valid(row):
+                    raise ValueError("Invalid stored token authorization.")
+                scope = self._opened_scope(row)
+                result.append({"id":row["id"],
+                               "folder":"*" if scope == "*" else ", ".join(scope),
+                               "folders":[] if scope == "*" else scope,
+                               "all_folders":scope == "*",
+                               "label":self._open(b"token-label",row["id"].encode("ascii"),row["label"]).decode("utf-8"),
+                               "access":row["access"],"created_at":row["created_at"],
+                               "expires_at":row["expires_at"],"revoked_at":row["revoked_at"],
+                               "revoked":row["revoked_at"] is not None})
+            return result
+
+    def revoke(self,token_id):
+        if not isinstance(token_id,str) or not _TOKEN_ID.fullmatch(token_id):
+            raise ValueError("Invalid token ID.")
+        with self._connection(write=True) as conn:
+            row = conn.execute("SELECT * FROM tokens WHERE id=?",(token_id,)).fetchone()
+            if not row:
+                raise KeyError("Token not found.")
+            if not self._token_valid(row):
+                raise ValueError("Invalid stored token authorization.")
+            if row["revoked_at"] is None:
+                now = int(self.clock())
+                proof = self._token_auth(token_id,row["bearer_hash"],row["scope"],row["access"],
+                                         row["created_at"],row["expires_at"],now)
+                conn.execute("UPDATE tokens SET revoked_at=?,auth=? WHERE id=?",(now,proof,token_id))
+
+    def grant(self,bearer,folder,required):
+        if not isinstance(bearer,str) or not _TOKEN.fullmatch(bearer) or required not in ("read","write"):
+            return False
+        try:
+            idx = self._folder_index(folder)
+        except ValueError:
+            return False
+        digest = hashlib.sha256(bearer.encode("ascii")).digest()
+        with self._connection() as conn:
+            row = conn.execute("""SELECT * FROM tokens WHERE bearer_hash=?
+                               AND expires_at>? AND revoked_at IS NULL""",
+                               (digest,int(self.clock()))).fetchone()
+            if not row or not self._token_valid(row) or row["access"] not in ("read_write",required):
+                return False
+            try:
+                allowed = self._opened_scope(row)
+                if allowed != "*" and folder not in allowed:
+                    return False
+                self._existing(conn,idx)
+            except (ValueError,KeyError):
+                return False
+            return True
