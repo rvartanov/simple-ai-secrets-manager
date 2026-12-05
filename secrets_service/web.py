@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sqlite3
 import sys
 import threading
 import time
@@ -18,49 +19,46 @@ from urllib.parse import parse_qs,urlsplit
 
 from . import DISPLAY_VERSION
 from .auth import Human, read_private
-from .store import Store
-from .ui import VIEWS, render
-from .web_strings import EN as WEB_EN, text as translate
+from .store import DuplicateEntry, InvalidChildLifetime, Store
+from .ui import VIEWS, render, route
+from .web_strings import text as translate
 
 
-def login_page(notice="",lang="en"):
-    raw=('<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>Secrets Service · Inloggen</title><link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style/tokens.css">'
-            '<style>body{background:var(--panel-page,#f4f6f5);color:var(--text,#172b35);font:1rem/1.5 system-ui,sans-serif;margin:0}main{max-width:29rem;margin:2.5rem auto;padding:1rem}'
-            'p{color:inherit}input,button{box-sizing:border-box;font:inherit;width:100%;margin:.3rem 0 1rem;padding:.7rem;min-height:44px}'
-            'input{color:inherit;background:var(--panel,#fff);border:1px solid #68817a;border-radius:.45rem}'
-            'button{background:var(--action,#006b5b);color:white;font-weight:700;border:0;border-radius:.45rem}input:focus-visible,button:focus-visible{outline:3px solid #b4e8ff}'
-            'img{border-radius:8px;vertical-align:middle}</style><main><img src="/icon.png" width="56" height="56" alt=""><h1>Secrets Service</h1>'
-            f'<p>Simple AI Secrets Manager · {DISPLAY_VERSION} · MegaVibe</p>'
-            '<p>Beheer je mappen en geef agents alleen toegang tot wat nodig is.</p>'
-            + (f'<p role="status">{escape(notice)}</p>' if notice else "") +
-            '<form method="post" action="/login"><label for="username">Gebruikersnaam</label>'
-            '<input required id="username" name="username" autocomplete="username" maxlength="48">'
-            '<label for="password">Wachtwoord</label><input required id="password" type="password" name="password" autocomplete="current-password" maxlength="240">'
-            '<button type="submit">Inloggen</button></form></main></html>')
+def _entry_page(notice, lang, setup=False, csrf=None):
+    def t(label):
+        return escape(translate(label, lang))
+    title = t("Wachtwoord bevestigen" if csrf else "Beheerlogin instellen" if setup else "Inloggen")
+    credentials = (' autocomplete="new-password" minlength="16"' if setup else ' autocomplete="current-password"')
+    username = ' value="admin"' if setup else ""
+    extra = (f'<label for="repeat">{t("Herhaal je wachtwoord")}</label>'
+             '<input required id="repeat" name="repeat" type="password" maxlength="240" autocomplete="new-password">'
+             f'<label for="code">{t("Eenmalige installatiecode")}</label>'
+             '<input required id="code" name="code" type="password" maxlength="64" autocomplete="off">'
+             if setup else "")
+    action = "/recheck" if csrf else "/setup" if setup else "/login"
+    identity = (f'<input type="hidden" name="csrf" value="{escape(csrf)}">' if csrf else
+                f'<label for="username">{t("Gebruikersnaam")}</label>'
+                f'<input required id="username" name="username" maxlength="48" autocomplete="username"{username}>')
+    return (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>{title} · Secrets Service</title><link rel="icon" href="/icon.png">'
+            '<link rel="stylesheet" href="/style/tokens.css"><link rel="stylesheet" href="/style/base.css">'
+            '<link rel="stylesheet" href="/style/workspace.css"></head><body><main class="ds-entry">'
+            '<section class="ds-card" aria-labelledby="title"><p class="ds-brand"><img src="/icon.png" alt="" '
+            f'width="24" height="24">Secrets Service</p><h1 id="title">{title}</h1>'
+            + (f'<p role="alert">{escape(notice)}</p>' if notice else "")
+            + f'<form method="post" action="{action}">{identity}'
+            f'<label for="password">{t("Nieuwe wachtwoordzin (minstens 16 tekens)" if setup else "Wachtwoord")}</label>'
+            f'<input required id="password" name="password" type="password" maxlength="240"{credentials}>{extra}'
+            f'<button class="primary">{t("Beheerlogin aanmaken") if setup else title}</button></form></section></main></body></html>')
 
-    if lang=="en":
-        raw=raw.replace('lang="nl"','lang="en"')
-        for key in ("Inloggen","Beheer je mappen en geef agents alleen toegang tot wat nodig is.","Gebruikersnaam","Wachtwoord"):
-            raw=raw.replace(key,WEB_EN[key])
-    return raw
+
+def login_page(notice="", lang="en"):
+    return _entry_page(notice, lang)
 
 
-def setup_page(notice="",lang="en"):
-    start=login_page(notice,lang).split('<form method="post" action="/login">')[0]
-    raw=start.replace('<h1>Secrets Service</h1>','<h1>Beheerlogin instellen</h1>')+(
-        '<form method="post" action="/setup"><label for="username">Gebruikersnaam</label>'
-        '<input required id="username" name="username" value="admin" autocomplete="username" maxlength="48">'
-        '<label for="password">Nieuwe wachtwoordzin (minstens 16 tekens)</label>'
-        '<input required id="password" type="password" name="password" autocomplete="new-password" minlength="16" maxlength="240">'
-        '<label for="repeat">Herhaal je wachtwoord</label><input required id="repeat" name="repeat" type="password" autocomplete="new-password" maxlength="240">'
-        '<label for="setup">Eenmalige installatiecode</label><input required id="setup" type="password" name="code" maxlength="64" autocomplete="off">'
-        '<button type="submit">Beheerlogin aanmaken</button></form></main></html>')
-
-    if lang=="en":
-        for key in ("Beheerlogin instellen","Gebruikersnaam","Nieuwe wachtwoordzin (minstens 16 tekens)","Herhaal je wachtwoord","Eenmalige installatiecode","Beheerlogin aanmaken"):
-            raw=raw.replace(key,WEB_EN[key])
-    return raw
+def setup_page(notice="", lang="en"):
+    return _entry_page(notice, lang, setup=True)
 
 
 def service_credential(name,limit):
@@ -122,6 +120,12 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
     trusted=frozenset([*private_tls_hosts,*([serve_host] if serve_host else [])])
     changes=threading.RLock()
     setup_attempts={}
+    # A short-lived form receipt. Independent of vault keys and token permissions.
+    edit_key = os.urandom(32)
+
+    def edit_binding(csrf, folder, name, current):
+        payload = json.dumps([csrf, folder, name, current], ensure_ascii=False).encode()
+        return hmac.digest(edit_key, payload, "sha256").hex()
 
     def setup_active():
         return bool(bootstrap and not human.file.exists() and not human.file.is_symlink() and bootstrap["expires"]>time.time())
@@ -142,7 +146,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
             self.send_header("Referrer-Policy","same-origin")
-            self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+            self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
             self.send_header("Permissions-Policy","camera=(), microphone=(), geolocation=()")
             for key,val in (other.items() if isinstance(other,dict) else other or ()): self.send_header(key,val)
             self.end_headers();self.wfile.write(data)
@@ -181,9 +185,12 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                 except Exception: return SimpleCookie()
             return cookies
 
+        def cookie_name(self):
+            return "__Host-sas_session" if self.origin.startswith("https:") else "sas_session"
+
         def session(self):
             cookies=self.cookies()
-            return cookies["sas_session"].value if "sas_session" in cookies else ""
+            return cookies[self.cookie_name()].value if self.cookie_name() in cookies else ""
 
         def language(self):
             cookies=self.cookies()
@@ -208,7 +215,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
 
         def cookie(self,payload,age):
             secure="; Secure" if self.origin.startswith("https:") else ""
-            return f"sas_session={payload}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict"+secure
+            return f"{self.cookie_name()}={payload}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict"+secure
 
         def read_form(self,kind,limit,list_fields=()):
             length=self.headers.get_all("Content-Length") or []
@@ -229,19 +236,24 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             return {k:v if k in list_fields else v[0] for k,v in raw.items()}
 
         def overview(self,csrf,selected="",notice="",issued=None,status=200,view="vault"):
-            folders=store.folders() if view in ("vault","new","all","policy") else []
-            if selected not in folders: selected=folders[0] if folders and view=="vault" else ""
-            self.response(status,render(csrf,folders,selected,store.names(selected) if view=="vault" and selected else [],
+            folders=store.folders() if view in ("vault","add","new","all","policy") else []
+            if not selected and folders and view=="vault": selected=folders[0]
+            self.response(status,render(csrf,folders,selected,store.names(selected) if view=="vault" and selected in folders else [],
                                         store.tokens() if view=="agents" else [],
                                         admin_tokens=store.tokens(admin=True) if view=="admins" else [],
                                         notice=translate(notice,self.language()),issued=issued,lang=self.language(),
-                                        view=view,theme=self.theme()))
+                                        view=view,theme=self.theme(),error=status >= 400))
+
+        def saved(self, folder):
+            return self.response(303, b"", "text/plain", {"Location":route("vault", folder) + "&saved=1"})
 
         def do_GET(self):
             if not self.gate():
                 return self.response(403,self.login_page("Deze ingang is niet toegestaan."))
             u=urlsplit(self.path)
             assets={"/icon.png":("icon.png","image/png"),"/mascot.png":("mascot.png","image/png"),
+                    "/style/workspace.css":("workspace.css","text/css; charset=utf-8"),
+                    "/static/clear-private.js":("clear-private.js","text/javascript; charset=utf-8"),
                     "/static/copy-issued.js":("copy-issued.js","text/javascript; charset=utf-8"),
                     "/style/tokens.css":("tokens.css","text/css; charset=utf-8"),"/style/base.css":("base.css","text/css; charset=utf-8")}
             if u.path in assets:
@@ -256,14 +268,16 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             if u.path!="/":
                 return self.response(404,"Niet gevonden.","text/plain; charset=utf-8")
             try:
-                csrf=human.csrf(self.session())
+                csrf=human.csrf(self.session(),origin=self.origin,peer=self.peer)
                 if not csrf:return self.response(303,b"","text/plain",{"Location":"/login"})
                 args=parse_qs(u.query,max_num_fields=3)
                 view=args.get("view",["vault"])[0]
                 if view not in VIEWS:
                     return self.response(404,"Not found.","text/plain; charset=utf-8")
-                return self.overview(csrf,args.get("folder",[""])[0],view=view)
-            except (ValueError,TypeError,KeyError,OSError):
+                notice = "Geheim opgeslagen." if args.get("saved") == ["1"] and view=="vault" else ""
+                if args.get("saved") == ["1"] and view == "settings": notice = "Instellingen opgeslagen."
+                return self.overview(csrf,args.get("folder",[""])[0],notice,view=view)
+            except (ValueError,TypeError,KeyError,OSError,sqlite3.Error):
                 return self.response(503,self.login_page("De kluis is tijdelijk niet beschikbaar."))
 
         def api(self):
@@ -286,8 +300,10 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                         if admin_action=="list" and not form:
                             return self.json(200,{"tokens":store.tokens()})
                         if admin_action=="revoke" and set(form)=={"id"}:
-                            store.revoke(form["id"])
+                            store.revoke(form["id"],manager=values[0][7:])
                             return self.json(200,{"revoked":True})
+                        if admin_action=="create" and "ttl_hours" not in form:
+                            raise InvalidChildLifetime()
                         if admin_action=="create" and set(form) in (
                                 {"permissions","default_access","label","ttl_hours"},
                                 {"permissions","default_access","label","ttl_hours","confirm_all"}):
@@ -295,7 +311,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                             if (default is not None and form.get("confirm_all") is not True
                                     or default is None and "confirm_all" in form):
                                 raise ValueError()
-                            token_id,bearer=store.issue_policy(form["permissions"],default,form["label"],form["ttl_hours"])
+                            token_id,bearer=store.issue_policy(form["permissions"],default,form["label"],form["ttl_hours"],manager=values[0][7:])
                             return self.json(201,{"id":token_id,"token":bearer})
                         if admin_action=="create" and set(form) in (
                                 {"folders","label","access","ttl_hours"},
@@ -307,7 +323,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                                 scope=folders
                             else:
                                 raise ValueError()
-                            token_id,bearer=store.issue(scope,form["label"],form["access"],form["ttl_hours"])
+                            token_id,bearer=store.issue(scope,form["label"],form["access"],form["ttl_hours"],manager=values[0][7:])
                             return self.json(201,{"id":token_id,"token":bearer})
                         raise ValueError()
                 if set(form)!=( {"folder","name"} if op=="read" else {"folder","name","value"}) or any(not isinstance(v,str) for v in form.values()):
@@ -321,11 +337,15 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                         return self.json(200,{"value":store.get(folder,name)})
                     store.put(folder,name,form["value"])
                     return self.json(200,{"saved":True})
+            except InvalidChildLifetime:
+                return self.json(400,{"error":"ttl_hours_must_be_integer_1_to_720"})
+            except PermissionError:
+                return self.json(403,{"error":"denied"})
             except KeyError:
                 return self.json(404,{"error":"not_found"})
             except (ValueError,TypeError):
                 return self.json(400,{"error":"invalid_request"})
-            except OSError:
+            except (OSError,sqlite3.Error):
                 return self.json(503,{"error":"unavailable"})
 
         def do_POST(self):
@@ -335,8 +355,13 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                 return self.response(403,self.login_page("Open de beheerpagina opnieuw."))
             return_view={"/tokens":"new","/admin-tokens":"admin-new","/admin-revoke":"admins",
                          "/revoke":"agents","/appearance":"settings","/policy-tokens":"policy"}.get(self.path,"vault")
+            selected = ""
+            csrf = None
             try:
-                form=self.read_form("application/x-www-form-urlencoded",262_144,("folders",) if self.path=="/tokens" else ("permissions",) if self.path=="/policy-tokens" else ())
+                # A 64 KiB legacy value can expand to eight bytes per character
+                # when JSON escapes and form percent-encoding are both needed.
+                limit = 540_672 if self.path == "/secrets/update" else 262_144
+                form=self.read_form("application/x-www-form-urlencoded",limit,("folders",) if self.path=="/tokens" else ("permissions",) if self.path=="/policy-tokens" else ())
                 if self.path=="/setup":
                     with changes:
                         if not setup_active():return self.response(404,self.login_page("Instellen is niet beschikbaar."))
@@ -347,16 +372,22 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                             setup_attempts[self.peer]=[*attempts,time.monotonic()]
                             return self.response(400,self.setup_page("Controleer de eenmalige code en beide wachtwoorden."))
                         human.initialize(form["username"],form["password"])
-                        session=human.start(form["username"],form["password"],self.peer)
+                        session=human.start(form["username"],form["password"],self.peer,origin=self.origin)
                         return self.response(303,b"","text/plain",{"Location":"/","Set-Cookie":self.cookie(session,14400)})
                 if self.path=="/login":
                     if set(form)!={"username","password"}:raise ValueError()
-                    session=human.start(form["username"],form["password"],self.peer)
+                    session=human.start(form["username"],form["password"],self.peer,origin=self.origin,previous=self.session())
                     if session is None: return self.response(401,self.login_page("Aanmelding niet gelukt. Controleer je gegevens of probeer straks opnieuw."))
                     return self.response(303,b"","text/plain",{"Location":"/","Set-Cookie":self.cookie(session,14400)})
                 session=self.session()
-                if not (csrf:=human.csrf(session,consume=form.pop("csrf",""))):
+                submitted_csrf = form.pop("csrf","")
+                if not (csrf:=human.csrf(session,origin=self.origin,peer=self.peer,consume=submitted_csrf)):
                     return self.response(403,self.login_page("Sessie of formulier is verlopen. Open de pagina opnieuw."))
+                if self.path=="/recheck" and set(form)=={"password"}:
+                    if human.recheck(session,form["password"],origin=self.origin,peer=self.peer):
+                        return self.response(303,b"","text/plain",{"Location":"/"})
+                    lang=self.language()
+                    return self.response(401,_entry_page(translate("Controleer je wachtwoord of probeer straks opnieuw.",lang),lang,csrf=csrf))
                 selected=form.get("folder","")
                 issued=None
                 if self.path=="/appearance" and set(form)=={"lang","theme"} and form["lang"] in ("nl","en") and form["theme"] in ("system","light","dark"):
@@ -364,7 +395,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     # Two independent Set-Cookie fields cannot be folded into one.
                     prefs=[("Set-Cookie",f"sas_{key}={form[key]}; Path=/; Max-Age=31536000; SameSite=Strict"+secure)
                            for key in ("lang","theme")]
-                    return self.response(303,b"","text/plain",[("Location","/?view=settings"),*prefs])
+                    return self.response(303,b"","text/plain",[("Location","/?view=settings&saved=1"),*prefs])
                 if self.path=="/language" and set(form) in ({"lang"},{"lang","folder"}) and form["lang"] in ("nl","en"):
                     from urllib.parse import urlencode
                     location="/?"+urlencode({"folder":selected}) if selected in store.folders() else "/"
@@ -377,8 +408,59 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                 if self.path=="/folders" and set(form)=={"name"}:
                     store.create_folder(form["name"]);selected=form["name"]
                     notice="Map aangemaakt."
-                elif self.path=="/secrets" and set(form)=={"folder","name","value"}:
-                    store.put(selected,form["name"],form["value"]);notice="Geheim opgeslagen."
+                elif self.path in ("/secrets/reveal", "/secrets/update"):
+                    updating = self.path == "/secrets/update"
+                    expected = {"folder", "name", "binding", "value"} if updating else {"folder", "name"}
+                    if set(form) != expected:
+                        raise ValueError()
+                    status = human.editor_status(session,origin=self.origin,peer=self.peer,reveal=not updating)
+                    if status == 401:
+                        lang=self.language()
+                        return self.response(401,_entry_page(translate("Bevestig je wachtwoord en open het geheim opnieuw. Een niet-opgeslagen wijziging vervalt.",lang),lang,csrf=csrf))
+                    if status == 429:
+                        return self.overview(csrf,selected,"Wacht een minuut voordat je een geheim opent.",status=429)
+                    name = form["name"]
+                    if not updating:
+                        try:
+                            current = store.get(selected, name,human_reveal=True)
+                        except (KeyError, ValueError):
+                            return self.overview(csrf, selected, "Geheim niet beschikbaar.", status=404)
+                        # HTML textareas normalize CR and NUL. Keep those values reversible.
+                        encoded = "\r" in current or "\0" in current
+                        editor = (name, json.dumps(current, ensure_ascii=False) if encoded else current,
+                                  edit_binding(csrf, selected, name, current), encoded)
+                        return self.response(200, render(csrf, [selected], selected, [], [],
+                                             editor=editor, lang=self.language(), theme=self.theme()))
+                    # Serialize the comparison and write with other writes through this handler.
+                    # Release the lock before rendering a response or writing to the client.
+                    try:
+                        with changes:
+                            current = store.get(selected, name)
+                            expected_binding = edit_binding(submitted_csrf, selected, name, current)
+                            matches = hmac.compare_digest(form["binding"].encode(), expected_binding.encode())
+                            if matches:
+                                value = form["value"]
+                                if "\r" in current or "\0" in current:
+                                    if not value.lstrip().startswith('"'):
+                                        raise ValueError()
+                                    value = json.loads(value)
+                                else:
+                                    value = value.replace("\r\n", "\n")
+                                store.put(selected, name, value,human_edit=True)
+                    except KeyError:
+                        return self.overview(csrf, selected, "Geheim niet beschikbaar.", status=404)
+                    if not matches:
+                        return self.overview(csrf, selected, "Open het geheim opnieuw om te bewerken.", status=409)
+                    return self.saved(selected)
+                elif self.path=="/secrets" and set(form) in ({"folder","name","value"}, {"folder","name","value","mode"}):
+                    if form.get("mode","create") != "create":
+                        raise ValueError()
+                    try:
+                        store.put(selected,form["name"],form["value"],create_only=True)
+                    except DuplicateEntry:
+                        return self.overview(csrf, selected, "Deze naam bestaat al. Open het geheim om het te bewerken.", status=409)
+                    if "mode" in form: return self.saved(selected)
+                    notice="Geheim opgeslagen."
                 elif self.path=="/tokens" and {"scope","label","access","ttl_hours"}<=set(form)<={"scope","label","access","ttl_hours","folders","confirm_all","no_expiry"}:
                     return_view="all" if form["scope"]=="all" else "new"
                     folders=form.get("folders",[])
@@ -387,6 +469,8 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     elif form["scope"]=="selected" and folders and form.get("confirm_all") is None:
                         scope=folders
                         selected=folders[0]
+                    elif form["scope"] == "selected" and not folders:
+                        return self.overview(csrf, notice="Kies minstens één map.", status=400, view="new")
                     else:raise ValueError()
                     indefinite=form.get("no_expiry")
                     if indefinite not in (None,"yes"):raise ValueError()
@@ -397,6 +481,8 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     default=form["default_access"]
                     if default == "none" and "confirm_all" not in form:
                         default=None
+                    elif default == "read" and "confirm_all" not in form:
+                        return self.overview(csrf, notice="Bevestig leestoegang tot toekomstige mappen.", status=400, view="policy")
                     elif default!="read" or form.get("confirm_all")!="yes":
                         raise ValueError()
                     rules={}
@@ -405,6 +491,10 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                         access,folder=row.split(":",1)
                         if folder in rules:raise ValueError()
                         rules[folder]=access
+                    if not rules:
+                        return self.overview(csrf, notice="Kies voor minstens één map een eigen recht.", status=400, view="policy")
+                    if default is None and "none" in rules.values():
+                        return self.overview(csrf, notice="Kies Volg standaard voor mappen zonder toegang.", status=400, view="policy")
                     indefinite=form.get("no_expiry")
                     if indefinite not in (None,"yes"): raise ValueError()
                     ttl=None if indefinite=="yes" else int(form["ttl_hours"])
@@ -427,11 +517,15 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                       "/revoke":"agents"}.get(self.path,"vault")
                 return self.overview(csrf,selected,notice,issued,view=view)
             except (ValueError,TypeError,KeyError):
-                csrf=human.csrf(self.session())
-                if csrf:return self.overview(csrf,"","Niet verwerkt. Controleer map, naam en looptijd.",status=400,view=return_view)
+                if self.path in ("/secrets/reveal", "/secrets/update") and not csrf:
+                    return self.response(400,self.login_page("Ongeldige invoer."))
+                csrf=human.csrf(self.session(),origin=self.origin,peer=self.peer)
+                if csrf and self.path in ("/secrets", "/secrets/reveal", "/secrets/update"):
+                    return self.overview(csrf, selected, "Niet opgeslagen. Controleer de naam en de waarde.", status=400)
+                if csrf:return self.overview(csrf,selected,"Niet verwerkt. Controleer map, naam en looptijd.",status=400,view=return_view)
                 if self.path=="/setup" and setup_active():return self.response(400,self.setup_page("Controleer de invoer."))
                 return self.response(400,self.login_page("Ongeldige invoer."))
-            except OSError:
+            except (OSError,sqlite3.Error):
                 return self.response(503,self.login_page("De kluis is tijdelijk niet beschikbaar."))
     return Handler
 
@@ -440,6 +534,7 @@ def main():
     parser=argparse.ArgumentParser(description="Simple AI Secrets Manager by MegaVibe")
     parser.add_argument("--version",action="version",version=f"Secrets Service {DISPLAY_VERSION}")
     parser.add_argument("command",nargs="?",choices=("serve","init"),default="serve")
+    parser.add_argument("--production",action="store_true",help="Require an injected 32-byte vault-master")
     parser.add_argument("--data",type=Path,default=Path.home()/".local/state/secrets-service")
     parser.add_argument("--user",default="admin",help="Human operator username for init")
     parser.add_argument("--replace-admin",action="store_true",help="Replace existing human login during init")
@@ -458,6 +553,9 @@ def main():
         parser.error("Use an explicit private HTTPS DNS authority and port.")
     os.umask(0o077)
     try:
+        key=service_credential("vault-master",32) if args.production or args.command=="serve" else None
+        if args.production and (key is None or len(key)!=32):
+            sys.exit("Production requires a 32-byte vault-master / Productie vereist een vault-master van 32 bytes.")
         directory=data_path(args.data)
         human=Human(directory)
         if args.command=="init":
@@ -477,7 +575,6 @@ def main():
             ips=device_list(args.trusted_device_file)
             if not ips or len(ips)>64:raise ValueError()
             for v in ips:ipaddress.ip_address(v)
-        key=service_credential("vault-master",32)
         with LimitedServer(("127.0.0.1",args.port),handler(Store(directory,master_key=key),human,args.port,args.trusted_serve_host,args.trusted_device_file,bootstrap,args.trusted_private_host)) as server:
             print(f"Secrets Service {DISPLAY_VERSION} listening on 127.0.0.1:{args.port}",flush=True)
             server.serve_forever()

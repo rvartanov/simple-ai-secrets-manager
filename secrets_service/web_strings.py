@@ -1,5 +1,18 @@
 """Small web/authentication text catalog; always return an explicit EN/NL label."""
 EN={
+ "Wachtwoord bevestigen":"Confirm password",
+ "Controleer je wachtwoord of probeer straks opnieuw.":"Check your password or try again shortly.",
+ "Bevestig je wachtwoord en open het geheim opnieuw. Een niet-opgeslagen wijziging vervalt.":"Confirm your password, then reopen the secret. Any unsaved edit is discarded.",
+ "Wacht een minuut voordat je een geheim opent.":"Wait a minute before opening another secret.",
+ "Kies minstens één map.":"Select at least one folder.",
+ "Kies voor minstens één map een eigen recht.":"Choose a permission for at least one folder.",
+ "Bevestig leestoegang tot toekomstige mappen.":"Confirm read access to future folders.",
+ "Kies Volg standaard voor mappen zonder toegang.":"Choose Use default for folders that should have no access.",
+ "Instellingen opgeslagen.":"Settings saved.",
+ "Niet opgeslagen. Controleer de naam en de waarde.":"Could not save. Check the name and value.",
+ "Geheim niet beschikbaar.":"Secret unavailable.",
+ "Open het geheim opnieuw om te bewerken.":"Reopen the secret to edit its current value.",
+ "Deze naam bestaat al. Open het geheim om het te bewerken.":"This name already exists. Open the secret to edit it.",
  "Inloggen":"Sign in",
  "Beheer je mappen en geef agents alleen toegang tot wat nodig is.":"Manage folders and give agents only the access they need.",
  "Gebruikersnaam":"Username","Wachtwoord":"Password",

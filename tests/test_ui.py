@@ -58,7 +58,10 @@ class UITest(TestCase):
     def test_vault_keeps_secret_and_token_forms_separate(self):
         html=self.page("vault")
         doc=Inspector(html)
-        self.assertEqual(set(doc.forms),{("/","get"),("/folders","post"),("/secrets","post")})
+        self.assertEqual(set(doc.forms),{("/folders","post"),("/secrets/reveal","post")})
+        self.assertIn("/?view=add&amp;folder=Project+X+%26+Y",html)
+        self.assertIn(("/secrets","post"),Inspector(self.page("add")).forms)
+        self.assertIn('aria-label="sleutel tonen en bewerken"',html)
         self.assertIn("Project X &amp; Y",html)
         self.assertIn("sleutel",html)
         self.assertNotIn("Agent A",html)
@@ -69,6 +72,8 @@ class UITest(TestCase):
         self.assertNotIn("sleutel",agents)
         self.assertEqual(Inspector(agents).forms,[("/revoke","post")])
         self.assertIn("Bevestig intrekken",agents)
+        self.assertIn("Token Agent A intrekken",agents)
+        self.assertIn("Token-ID: <code>test</code>",agents)
 
     def test_global_scope_requires_a_distinct_form_and_consent(self):
         normal=Inspector(self.page("new"))

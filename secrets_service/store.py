@@ -19,8 +19,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 _DB = "store.sqlite3"
+AUDIT_CAP = 4096
 _KEY = "master.key"
-_VERSION = 2
+_VERSION = 3
 _MARKER = b"simple-ai-secrets-manager:store:v2"
 _MAX_VALUE = 64 * 1024
 _MIN_TTL, _MAX_TTL = 1, 720
@@ -144,6 +145,14 @@ def _db_file(fd):
             os.close(out)
 
 
+class DuplicateEntry(ValueError):
+    pass
+
+
+class InvalidChildLifetime(ValueError):
+    pass
+
+
 class Store:
     """One local vault, with an optionally injected 32-byte master key."""
 
@@ -237,8 +246,7 @@ class Store:
                 for ddl in _SCHEMA:
                     conn.execute(ddl)
                 conn.execute("INSERT INTO settings (id,proof) VALUES (1,?)",(self._blob(b"key-proof",b"",_MARKER),))
-                conn.execute(f"PRAGMA user_version={_VERSION}")
-            elif version!=_VERSION:
+            elif version not in (2, _VERSION):
                 raise ValueError("Unsupported database version.")
             else:
                 row = conn.execute("SELECT proof FROM settings WHERE id=1").fetchone()
@@ -246,6 +254,23 @@ class Store:
                     raise ValueError("Invalid database key proof.")
             conn.execute(_ADMIN_SCHEMA)
             conn.execute(_ACL_SCHEMA)
+            if version < 3:
+                for table in ("tokens", "acl_tokens"):
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN issuer TEXT REFERENCES admin_tokens(id)")
+                    conn.execute(f"CREATE INDEX {table}_issuer ON {table}(issuer)")
+                conn.execute("CREATE TABLE audit (recorded_at INTEGER NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL)")
+                conn.execute(f"PRAGMA user_version={_VERSION}")
+
+            # Pay for a count once, including upgrades with gaps in their rowids.
+            conn.execute("DELETE FROM audit WHERE rowid <= (SELECT rowid FROM audit "
+                         "ORDER BY rowid DESC LIMIT 1 OFFSET ?)", (AUDIT_CAP,))
+            count, last = conn.execute("SELECT COUNT(*), COALESCE(MAX(rowid),0) FROM audit").fetchone()
+            self._audit_full_at = last + AUDIT_CAP - count
+
+    def _audit(self, conn, action, actor):
+        row = conn.execute("INSERT INTO audit VALUES (?,?,?)", (int(self.clock()), action, actor))
+        if row.lastrowid > self._audit_full_at:
+            conn.execute("DELETE FROM audit WHERE rowid=(SELECT MIN(rowid) FROM audit)")
 
     def _folder_name(self,name):
         name = _label(name,segments=True)
@@ -284,7 +309,7 @@ class Store:
             return sorted(self._open(b"entry-name",scope+r["idx"],r["name"]).decode("utf-8")
                           for r in conn.execute("SELECT idx,name FROM entries WHERE folder_idx=?",(scope,)))
 
-    def put(self,folder,name,value):
+    def put(self,folder,name,value,*,create_only=False,human_edit=False):
         scope = self._folder_index(folder)
         idx = self._entry_index(scope,name)
         if not isinstance(value,str) or len(value)>_MAX_VALUE:
@@ -297,19 +322,27 @@ class Store:
             raise ValueError("Secret value exceeds the byte limit.")
         with self._connection(write=True) as conn:
             self._existing(conn,scope)
-            conn.execute("""INSERT INTO entries (folder_idx,idx,name,value) VALUES (?,?,?,?)
-                         ON CONFLICT(folder_idx,idx) DO UPDATE SET name=excluded.name,value=excluded.value""",
-                         (scope,idx,self._blob(b"entry-name",scope+idx,name.encode("utf-8")),
-                          self._blob(b"entry-value",scope+idx,raw)))
+            conflict = ("DO NOTHING" if create_only else
+                        "DO UPDATE SET name=excluded.name,value=excluded.value")
+            result = conn.execute(f"""INSERT INTO entries (folder_idx,idx,name,value) VALUES (?,?,?,?)
+                                  ON CONFLICT(folder_idx,idx) {conflict}""",
+                                  (scope,idx,self._blob(b"entry-name",scope+idx,name.encode("utf-8")),
+                                   self._blob(b"entry-value",scope+idx,raw)))
+            if not result.rowcount:
+                raise DuplicateEntry("Name already exists.")
+            if human_edit or create_only:
+                self._audit(conn, "secret.edit" if human_edit else "secret.create", "human")
 
-    def get(self,folder,name):
+    def get(self,folder,name,*,human_reveal=False):
         scope = self._folder_index(folder)
         idx = self._entry_index(scope,name)
-        with self._connection() as conn:
+        with self._connection(write=human_reveal) as conn:
             self._existing(conn,scope)
             row = conn.execute("SELECT value FROM entries WHERE folder_idx=? AND idx=?",(scope,idx)).fetchone()
             if not row:
                 raise KeyError("Secret not found.")
+            if human_reveal:
+                self._audit(conn, "secret.reveal", "human")
             return self._open(b"entry-value",scope+idx,row["value"]).decode("utf-8")
 
     def _scope(self,folder):
@@ -340,11 +373,13 @@ class Store:
             raise ValueError("Invalid stored token scope.") from None
         return scope
 
-    def _token_auth(self,token_id,digest,scope,access,created,expires,revoked,*,admin=False,acl=False):
+    def _token_auth(self,token_id,digest,scope,access,created,expires,revoked,*,admin=False,acl=False,issuer=None):
         # Authentication covers the entire encrypted canonical scope and the
         # exact bearer hash/rights/timing. It is not a token issuance oracle.
         packed = struct.pack("!Iqq?q",len(scope),created,expires,revoked is not None,revoked or 0)
         domain = b":admin-token:" if admin else b":acl-token:" if acl else b":token:"
+        if issuer is not None:
+            domain += b"issuer:" + issuer.encode("ascii") + b":"
         return hmac.digest(self._auth,_MARKER+domain+token_id.encode("ascii")+digest
                            +packed+scope+access.encode("ascii"),"sha256")
 
@@ -356,13 +391,14 @@ class Store:
                     or row["access"] not in ("read","write","read_write")):
                 return False
             expected = self._token_auth(row["id"],row["bearer_hash"],row["scope"],row["access"],
-                                        row["created_at"],row["expires_at"],row["revoked_at"],admin=admin,acl=acl)
+                                        row["created_at"],row["expires_at"],row["revoked_at"],admin=admin,acl=acl,
+                                        issuer=None if admin else row["issuer"])
             return hmac.compare_digest(expected,row["auth"])
         except (TypeError,ValueError,AttributeError,struct.error):
             return False
 
-    def issue(self,folder,label,access,ttl_hours):
-        return self._issue(folder,label,access,ttl_hours)
+    def issue(self,folder,label,access,ttl_hours,*,manager=None):
+        return self._issue(folder,label,access,ttl_hours,manager=manager)
 
     def issue_admin(self,label,ttl_hours):
         return self._issue("*",label,"write",ttl_hours,admin=True)
@@ -381,25 +417,35 @@ class Store:
             rules[name]=access
         return {"default":default,"folders":rules}
 
-    def issue_policy(self,permissions,default,label,ttl_hours):
-        return self._issue(self._policy(permissions,default),label,"read",ttl_hours,acl=True)
+    def issue_policy(self,permissions,default,label,ttl_hours,*,manager=None):
+        return self._issue(self._policy(permissions,default),label,"read",ttl_hours,acl=True,manager=manager)
 
-    def _issue(self,folder,label,access,ttl_hours,*,admin=False,acl=False):
+    def _issue(self,folder,label,access,ttl_hours,*,admin=False,acl=False,manager=None):
         scope = folder if acl else self._scope(folder)
         _label(label)
         if not isinstance(access,str) or access not in _ACCESS:
             raise ValueError("Invalid token access.")
+        if manager is not None and (type(ttl_hours) is not int or not _MIN_TTL <= ttl_hours <= _MAX_TTL):
+            raise InvalidChildLifetime()
         if ttl_hours is not None and (type(ttl_hours) is not int or not _MIN_TTL <= ttl_hours <= _MAX_TTL):
             raise ValueError("Token expiry must be between 1 and 720 hours.")
-        now = int(self.clock())
         token_id = secrets.token_hex(16)
         token = ("sasadm_" if admin else "sas_")+secrets.token_urlsafe(32)
         digest = hashlib.sha256(token.encode("ascii")).digest()
         access = _ACCESS[access]
-        expires = _NEVER_EXPIRES if ttl_hours is None else now+ttl_hours*3600
         key = token_id.encode("ascii")
         sealed = self._blob(b"token-scope",key,self._encode_scope(scope))
         with self._connection(write=True) as conn:
+            now = int(self.clock())
+            expires = _NEVER_EXPIRES if ttl_hours is None else now+ttl_hours*3600
+            issuer = None
+            if manager is not None:
+                parent = self._manager(conn, manager, now)
+                if parent is None:
+                    raise PermissionError()
+                issuer = parent["id"]
+                if parent["expires_at"] != _NEVER_EXPIRES:
+                    expires = min(expires, parent["expires_at"])
             if scope != "*":
                 for folder_name in (scope["folders"] if acl else scope):
                     self._existing(conn,self._folder_index(folder_name))
@@ -408,7 +454,10 @@ class Store:
                          (id,bearer_hash,scope,label,access,created_at,expires_at,auth)
                          VALUES (?,?,?,?,?,?,?,?)""",
                          (token_id,digest,sealed,self._blob(b"token-label",key,label.encode("utf-8")),
-                          access,now,expires,self._token_auth(token_id,digest,sealed,access,now,expires,None,admin=admin,acl=acl)))
+                          access,now,expires,self._token_auth(token_id,digest,sealed,access,now,expires,None,admin=admin,acl=acl,issuer=issuer)))
+            if issuer:
+                conn.execute(f"UPDATE {table} SET issuer=? WHERE id=?", (issuer,token_id))
+            self._audit(conn, "admin.issue" if admin else "grant.issue", "manager" if issuer else "human")
         return token_id,token
 
     def tokens(self,*,admin=False):
@@ -435,34 +484,50 @@ class Store:
                     result.append(data)
             return sorted(result,key=lambda r:(-r["created_at"],r["id"]))
 
-    def revoke(self,token_id,*,admin=False):
+    def revoke(self,token_id,*,admin=False,manager=None):
         if not isinstance(token_id,str) or not _TOKEN_ID.fullmatch(token_id):
             raise ValueError("Invalid token ID.")
         sources = (("admin_tokens",False),) if admin else (("tokens",False),("acl_tokens",True))
         with self._connection(write=True) as conn:
+            now = int(self.clock())
+            if manager is not None and self._manager(conn,manager,now) is None:
+                raise PermissionError()
             for table,acl in sources:
                 row = conn.execute(f"SELECT * FROM {table} WHERE id=?",(token_id,)).fetchone()
-                if not row:
+                if row is None:
                     continue
-                if not self._token_valid(row,admin=admin,acl=acl):
-                    raise ValueError("Invalid stored token authorization.")
-                if row["revoked_at"] is None:
-                    now = int(self.clock())
-                    proof = self._token_auth(token_id,row["bearer_hash"],row["scope"],row["access"],
-                                             row["created_at"],row["expires_at"],now,admin=admin,acl=acl)
-                    conn.execute(f"UPDATE {table} SET revoked_at=?,auth=? WHERE id=?",(now,proof,token_id))
+                self._revoke_row(conn,table,row,now,admin=admin,acl=acl)
+                if admin:
+                    for child_table,policy in (("tokens",False),("acl_tokens",True)):
+                        children = conn.execute(f"SELECT * FROM {child_table} WHERE issuer=? AND revoked_at IS NULL",
+                                                (token_id,)).fetchall()
+                        for child in children:
+                            self._revoke_row(conn,child_table,child,now,acl=policy)
+                self._audit(conn, "admin.revoke" if admin else "grant.revoke", "manager" if manager else "human")
                 return
             raise KeyError("Token not found.")
 
-    def can_manage_tokens(self,bearer):
+    def _revoke_row(self,conn,table,row,now,*,admin=False,acl=False):
+        if not self._token_valid(row,admin=admin,acl=acl):
+            raise ValueError("Invalid stored token authorization.")
+        if row["revoked_at"] is None:
+            proof = self._token_auth(row["id"],row["bearer_hash"],row["scope"],row["access"],
+                                     row["created_at"],row["expires_at"],now,admin=admin,acl=acl,
+                                     issuer=None if admin else row["issuer"])
+            conn.execute(f"UPDATE {table} SET revoked_at=?,auth=? WHERE id=?", (now,proof,row["id"]))
+
+    def _manager(self,conn,bearer,now):
         if not isinstance(bearer,str) or not _ADMIN_TOKEN.fullmatch(bearer):
-            return False
+            return None
         digest = hashlib.sha256(bearer.encode("ascii")).digest()
+        row = conn.execute("""SELECT * FROM admin_tokens WHERE bearer_hash=?
+                           AND (expires_at=? OR expires_at>?) AND revoked_at IS NULL""",
+                           (digest,_NEVER_EXPIRES,now)).fetchone()
+        return row if row and self._token_valid(row,admin=True) else None
+
+    def can_manage_tokens(self,bearer):
         with self._connection() as conn:
-            row = conn.execute("""SELECT * FROM admin_tokens WHERE bearer_hash=?
-                               AND (expires_at=? OR expires_at>?) AND revoked_at IS NULL""",
-                               (digest,_NEVER_EXPIRES,int(self.clock()))).fetchone()
-            return bool(row and self._token_valid(row,admin=True))
+            return self._manager(conn,bearer,int(self.clock())) is not None
 
     def grant(self,bearer,folder,required):
         if not isinstance(bearer,str) or not _TOKEN.fullmatch(bearer) or required not in ("read","write"):

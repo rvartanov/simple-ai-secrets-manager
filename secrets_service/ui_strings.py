@@ -110,6 +110,7 @@ EN.update({
     "Gekopieerd.": "Copied.",
     "Kopiëren is niet gelukt. Selecteer de waarde handmatig.": "Could not copy. Select the value manually.",
     "Kopieer token": "Copy token",
+    "Ook bijbehorende agenttokens die sinds de upgrade zijn uitgegeven worden ingetrokken.": "This also revokes agent tokens issued by this admin token since the upgrade.",
     "Dit stopt toegang via dit token direct.": "This immediately stops access through this token.",
     "Bevestig intrekken": "Confirm revocation",
 })
@@ -126,4 +127,21 @@ EN.update({
     "Verschillende rechten per map": "Different permissions for different folders",
     "Gebruik één token met een andere rol per map.": "Use one token with different permissions for each folder.",
     "Rechten per map instellen": "Set folder permissions",
+})
+
+EN.update({
+    "Gereed": "Done",
+    "Gelijke rechten": "Same permissions",
+    "Toegangsrechten": "Access permissions",
+    "Geheim toevoegen": "Add secret",
+    "Tonen en bewerken": "Reveal and edit",
+    "{name} tonen en bewerken": "Reveal and edit {name}",
+    "Annuleren": "Cancel",
+    "Andere map": "Switch folder",
+    "Map niet beschikbaar.": "Folder unavailable.",
+    "Tokens": "Tokens",
+    "Beheer": "Admin",
+    "Geheim bewerken": "Edit secret",
+    "Deze waarde bevat speciale tekens. Bewerk de tekst als JSON-string.": "This value contains special characters. Edit it as a JSON string.",
+    "Kopieer dit token voordat je de pagina sluit.": "Copy this token before you leave this page.",
 })

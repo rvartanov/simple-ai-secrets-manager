@@ -130,3 +130,25 @@ h3{font-size:var(--type-h3);line-height:var(--leading-h3);font-weight:600;margin
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* Compact destinations for task-oriented apps. Use on body with a ds-top header. */
+.ds-workspace .ds-destinations { display:flex; gap:var(--space-1); align-items:center; }
+.ds-destinations a { display:grid; place-items:center; min-height:var(--control); padding:0 var(--space-3); color:var(--secondary); border-radius:var(--radius-m); }
+.ds-destinations a[aria-current] { color:var(--ink); background:var(--subtle); font-weight:650; }
+.ds-workspace .ds-brand { margin-inline-end:auto; }
+.ds-entry { min-height:100svh; padding:var(--space-4); display:grid; place-items:center; }
+.ds-entry > .ds-card { width:min(100%,var(--entry-width)); }
+.ds-task { width:min(100%,var(--task-width)); }
+.ds-task, .ds-entry > .ds-card { border-color:var(--line); padding:var(--space-4); }
+@media (max-width:600px) {
+  .ds-workspace { padding-bottom:calc(var(--destination-height) + env(safe-area-inset-bottom,0px)); }
+  .ds-workspace .ds-destinations { position:fixed; bottom:0; inset-inline:0; background:var(--surface); border-top:1px solid var(--line); gap:0; padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px); }
+  .ds-destinations a { flex:1; min-width:0; min-height:var(--destination-height); border-radius:0; padding:var(--space-1); font-size:var(--type-secondary); overflow-wrap:anywhere; text-align:center; }
+  .ds-destinations a[aria-current] { box-shadow:inset 0 3px var(--action); }
+  .ds-workspace :focus { scroll-margin-bottom:calc(var(--destination-height) + env(safe-area-inset-bottom,0px) + var(--space-4)); }
+}
+/* Links to sibling tasks in a section. */
+.ds-tabs { display:flex; flex-wrap:wrap; gap:var(--space-1); border-bottom:1px solid var(--line); margin-bottom:var(--space-3); }
+.ds-tabs a { display:inline-flex; align-items:center; min-height:var(--control); padding:0 var(--space-3); color:var(--secondary); }
+.ds-tabs a[aria-current] { color:var(--ink); font-weight:600; box-shadow:inset 0 -3px var(--action); }
+.ds-tabs a:focus-visible, .ds-destinations a:focus-visible { outline-offset:calc(-1 * var(--focus-ring-width)); }
