@@ -1,5 +1,7 @@
 # Secrets Service
 
+<img src="secrets_service/static/mascot.png" width="300" alt="Secrets Service mascot: a retro green secret agent holding a set of keys">
+
 **Simple AI Secrets Manager · 0.0.1 beta · [MegaVibe](https://megavibe.nl/)**
 
 A small, self-hosted vault for giving scripts and AI agents time-limited access to only the secrets they need. The human operator uses a browser; agents use a JSON API. The service runs on Linux, binds to loopback by default and stores secret names and values encrypted at rest.
