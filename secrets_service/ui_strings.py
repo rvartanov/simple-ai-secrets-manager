@@ -145,3 +145,35 @@ EN.update({
     "Deze waarde bevat speciale tekens. Bewerk de tekst als JSON-string.": "This value contains special characters. Edit it as a JSON string.",
     "Kopieer dit token voordat je de pagina sluit.": "Copy this token before you leave this page.",
 })
+
+# Mobile-first workspace (beta.7): page heads, hints and empty states in plain language.
+EN.update({
+    "Map": "Folder",
+    "Terug naar {name}": "Back to {name}",
+    "Andere map openen": "Open another folder",
+    "Een map bundelt geheimen, bijvoorbeeld per project. Agents krijgen toegang per map.":
+        "A folder groups secrets, for example per project. Agents get access per folder.",
+    "Alleen namen worden getoond. Open een geheim om de waarde te zien of te wijzigen.":
+        "Only names are shown. Open a secret to see or change its value.",
+    "Voeg het eerste geheim toe. Hier zie je alleen de naam; de waarde zie je pas als je het geheim opent.":
+        "Add the first secret. Only its name is listed here; you see the value only when you open the secret.",
+    "Geef een agent of app toegang tot deze map. Daarna kies je wat hij mag en hoe lang.":
+        "Give an agent or app access to this folder. Next you choose what it may do and for how long.",
+    "Toegang geven tot deze map": "Give access to this folder",
+    "De waarde staat nu zichtbaar op je scherm. Kies Annuleren als je niets wilt wijzigen.":
+        "The value is now visible on your screen. Choose Cancel if you do not want to change it.",
+    "Agents halen de waarde op met deze naam, bijvoorbeeld API_KEY.":
+        "Agents fetch the value by this name, for example API_KEY.",
+    "Bestaat de naam al in deze map? Open dan dat geheim om het te wijzigen.":
+        "Does the name already exist in this folder? Open that secret to change it instead.",
+    "Geen actieve tokens.": "No active tokens.",
+    "Ingetrokken of verlopen ({count})": "Revoked or expired ({count})",
+    "Bijvoorbeeld de naam van de agent of app. Zo herken je het token later.":
+        "For example the name of the agent or app, so you can recognise the token later.",
+    "Waarden ophalen. Niets wijzigen.": "Fetch values. Change nothing.",
+    "Waarden opslaan of vervangen, zonder ze te kunnen lezen.": "Save or replace values without being able to read them.",
+    "Waarden ophalen en opslaan.": "Fetch and save values.",
+    "1 tot 720 uur (30 dagen). Korter is veiliger.": "1 to 720 hours (30 days). Shorter is safer.",
+    "Tot welke mappen?": "Which folders?",
+    "Geavanceerd: toegang tot alle mappen": "Advanced: access to all folders",
+})

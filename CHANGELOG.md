@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0 beta 1
+
+- Simplified mobile vault navigation, with a folder picker and clearer add, reveal and edit actions. Agent access, administrators and inactive tokens have dedicated locations. The authorization model and encrypted storage are unchanged.
+
+Nederlands: de mobiele kluis krijgt een mapkiezer en duidelijke acties voor toevoegen, tonen en bewerken. Agenttoegang, beheertokens en verlopen tokens zijn beter gescheiden. Rechten en versleutelde opslag blijven gelijk.
+
 [Nederlands](#nederlands)
 
 ## 0.0.1-beta.6

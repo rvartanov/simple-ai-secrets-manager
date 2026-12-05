@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simple-ai-secrets-manager"
-version = "0.0.1b6"
+version = "0.1.0b1"
 description = "MegaVibe's small private secrets service with folder-scoped API access"
 requires-python = ">=3.10"
 dependencies = ["cryptography>=42"]

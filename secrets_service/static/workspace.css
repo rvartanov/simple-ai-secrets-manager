@@ -1,57 +1,133 @@
+/* Secrets Service workspace. Mobile first; builds on tokens.css and base.css (house style).
+   One column, cards with a heading, a page head with one main action, plain hints under
+   fields, 44px targets, and a bottom bar of three destinations on a phone (base.css). */
+
 .ds-brand img { border-radius:var(--radius-s); }
-.vault { max-width:calc(960px + 2 * var(--space-4)); overflow-wrap:anywhere; }
-.heading { margin:var(--space-2) 0 var(--space-4); }
-.card,.notice { margin-bottom:var(--space-3); border-color:var(--line); }
+.vault { max-width:calc(720px + 2 * var(--space-4)); overflow-wrap:anywhere; }
+.vault.task { max-width:calc(var(--task-width) + 2 * var(--space-4)); }
 .vault p { margin:var(--space-2) 0; max-width:var(--measure); }
-.muted,.meta { color:var(--secondary); }
-.meta { font-size:var(--type-secondary); }
+.vault > .ds-card, .vault > section, .vault > details, .vault > .actions { margin:0 0 var(--space-3); }
+.vault h2 { font-size:18px; margin:0 0 var(--space-2); }
+.muted, .hint, .sub, .caption { color:var(--secondary); }
+.hint, .sub, .caption { font-size:var(--type-secondary); }
+.vault .hint { margin:0; }
+
+/* Page head: caption, title and one line of purpose; a picker beside it, below it on a phone. */
+.back { margin:0 0 var(--space-1); }
+.back a { display:inline-flex; align-items:center; min-height:var(--control); text-decoration:underline; }
+.page-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between;
+  gap:var(--space-3) var(--space-4); margin:var(--space-2) 0 var(--space-4); }
+.page-title { flex:1 1 16rem; min-width:0; }
+.page-title .caption { margin:0 0 2px; }
+.page-title .sub { margin:var(--space-1) 0 0; }
+.picker { flex:1 1 16rem; max-width:24rem; gap:var(--space-1); }
+.picker-row { display:flex; gap:var(--space-2); }
+.picker-row select { flex:1; }
+.picker-row button { flex:none; }
+
+/* Forms: label, control, hint. 16px text so iOS does not zoom into a field. */
 form { display:grid; gap:var(--space-2); }
-form label,legend { font-size:var(--type-secondary); font-weight:600; }
-form label:not(:first-child) { margin-top:var(--space-1); }
-input:not([type=hidden],[type=checkbox]),textarea,select {
+form label, legend, .field-label { font-size:var(--type-secondary); font-weight:600; color:var(--ink); }
+form > label:not(.choice) { margin-top:var(--space-2); }
+form > label:first-of-type { margin-top:0; }
+.field-label { margin:0; }
+input:not([type=hidden],[type=checkbox],[type=radio]), textarea, select {
   color:var(--ink); background:var(--surface); width:100%; min-width:0;
   border:1px solid var(--line); border-radius:var(--radius-m); min-height:var(--control);
-  font:inherit; padding:var(--space-2) var(--space-3);
+  font:inherit; font-size:max(16px, 1rem); padding:var(--space-2) var(--space-3);
 }
-textarea { min-height:7rem; resize:vertical; font-family:var(--font-mono); }
-button,.action,summary { cursor:pointer; font:inherit; min-height:var(--control); }
-button,.action { width:fit-content; max-width:100%; display:inline-flex; align-items:center; justify-content:center;
-  padding:var(--space-2) var(--space-3); border:1px solid var(--line); border-radius:var(--radius-m);
-  color:var(--ink); background:var(--surface); font-weight:600; }
-.primary { background:var(--action); color:var(--on-action); border-color:var(--action); }
+textarea { min-height:8rem; resize:vertical; font-family:var(--font-mono); }
+/* Spacing by margin, not grid: older iOS Safari does not lay out a grid fieldset. */
+fieldset { margin:var(--space-3) 0 0; border:0; padding:0; min-width:0; }
+fieldset > * + * { margin-top:var(--space-2); }
+fieldset > input, fieldset > select, fieldset > label:not(.choice) { display:block; }
+legend { padding:0; margin-bottom:var(--space-1); }
+.choices { display:grid; }
+.choices .choice + .choice { border-top:1px solid var(--subtle); }
+.choice { display:flex; gap:var(--space-3); align-items:center; min-height:var(--control);
+  padding:var(--space-1) 0; cursor:pointer; }
+form .choice { font-size:var(--type-body); font-weight:400; }
+.choice input { width:22px; height:22px; flex:none; margin:0; accent-color:var(--action); }
+.choice small { display:block; color:var(--secondary); font-size:var(--type-secondary); }
+.choice.confirm { font-weight:600; }
+.perm-row { display:grid; gap:var(--space-1); }
+
+/* Buttons and button-like links. */
+button, .action, summary { cursor:pointer; font:inherit; min-height:var(--control); }
+button, .action { width:fit-content; max-width:100%; display:inline-flex; align-items:center; justify-content:center;
+  padding:var(--space-2) var(--space-4); border:1px solid var(--line); border-radius:var(--radius-m);
+  color:var(--ink); background:var(--surface); font-weight:600; text-decoration:none; }
+button:hover, .action:hover { background:var(--subtle); text-decoration:none; }
+.primary, .primary:hover { background:var(--action); color:var(--on-action); border-color:var(--action); }
+.primary:hover { filter:brightness(1.08); }
 .danger { color:var(--error); border-color:var(--error); }
+.actions, .copy-row { display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap; }
+form .actions, .ds-card .actions { margin-top:var(--space-2); }
+
+/* Notices: the edge and background carry the tone; the words always say it too. */
+.notice { margin:0 0 var(--space-3); padding:var(--space-3) var(--space-4); max-width:var(--measure);
+  border:1px solid var(--line); border-inline-start-width:4px; border-radius:var(--radius);
+  background:var(--surface); color:var(--ink); }
+.notice.success { border-color:var(--action); }
 .notice.error { border-color:var(--error); background:var(--error-bg); }
-.notice { border-inline-start:4px solid var(--action); }
-.risk { border-inline-start:4px solid var(--warning); }
-fieldset { margin:0; border:1px solid var(--line); border-radius:var(--radius-m); padding:var(--space-3); min-width:0; }
-fieldset select + label { display:block; }
-.choice { display:flex; gap:var(--space-2); align-items:center; min-height:var(--control); }
-.choice input { width:22px; height:22px; accent-color:var(--action); }
-.records,.folder-list { list-style:none; margin:0; padding:0; }
-.records li { border-top:1px solid var(--subtle); padding:var(--space-3) 0; }
-.record,.copy-row,.actions { display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap; }
-.record { justify-content:space-between; }
-.records summary,.folder-list a,.inline > summary { padding-block:var(--space-2); }
-.folder-list a { display:block; min-height:var(--control); text-decoration:underline; }
-.folder-list a[aria-current] { color:var(--ink); font-weight:700; }
-summary { color:var(--action); }
-.record-meta { display:grid; gap:var(--space-1); }
-.pill { color:var(--secondary); background:var(--subtle); padding:2px 8px; border-radius:var(--radius-pill); font-size:var(--type-secondary); }
-.issued code { display:block; padding:var(--space-3); background:var(--subtle); overflow-wrap:anywhere; user-select:all; }
-.copy-row,.actions { margin-block:var(--space-2); }
+.notice.warn { border-color:var(--warning); background:var(--warning-bg); }
+form .notice { margin:var(--space-2) 0 0; }
+.issued h2 { margin:0 0 var(--space-2); }
+.issued code { display:block; margin:var(--space-2) 0; padding:var(--space-3); background:var(--subtle);
+  border-radius:var(--radius-m); font-size:15px; overflow-wrap:anywhere; user-select:all; -webkit-user-select:all; }
+.issued .hint code { display:inline; padding:0; margin:0; background:none; font-size:inherit; }
+
+/* Empty state: what is missing, then the one next step. */
+.empty-state h2 { margin-bottom:var(--space-1); }
+.empty-state > p { color:var(--secondary); }
+
+/* Secret rows: the name, and a separate, deliberate open button. */
+.rows { list-style:none; margin:var(--space-2) 0 0; padding:0; }
+.rows > li { border-top:1px solid var(--subtle); }
+.secret-row { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-2) 0; }
+.secret-name { flex:1 1 0; min-width:0; font-family:var(--font-mono); font-weight:600; overflow-wrap:anywhere; }
+h2.secret-name { font-size:var(--type-body); margin:0; }
+.secret-row form { display:block; flex:none; }
+.secret-row button { white-space:nowrap; }
+
+/* Disclosures and token rows: closed rows with a one-line summary, opened for details. */
+.ds-collapsible > summary { color:var(--ink); font-weight:600; padding:var(--space-1) var(--space-1); }
+.ds-collapsible[open] > summary { margin-bottom:var(--space-2); }
+details.ds-card > summary { margin:calc(-1 * var(--space-1)) 0; }
+.token-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-2); }
+.token-row { background:var(--wash); border:1px solid var(--subtle); border-radius:var(--radius-m); }
+.token-row > summary { padding:var(--space-2) var(--space-3); font-weight:400; gap:var(--space-3); }
+.token-row[open] > summary { margin-bottom:0; }
+.row-what { display:grid; flex:1; min-width:0; }
+.row-what .sub { font-weight:400; }
+.row-panel { padding:0 var(--space-3) var(--space-3); }
+.facts { list-style:none; margin:0 0 var(--space-2); padding:0; display:grid; gap:var(--space-1);
+  font-size:var(--type-secondary); color:var(--secondary); }
+.facts code { color:var(--ink); }
+.revoke > summary { color:var(--error); }
+.ended { margin-top:var(--space-3); }
+.chip { flex:none; display:inline-flex; align-items:center; min-height:var(--target-min); padding:1px var(--space-2);
+  border:1px solid var(--line); border-radius:var(--radius-pill); background:var(--surface); color:var(--secondary);
+  font-size:var(--type-secondary); font-weight:600; white-space:nowrap; }
+.chip.ok { color:var(--action); border-color:var(--action); }
+.chip.warn { color:var(--warning); border-color:var(--warning); background:var(--warning-bg); }
+
+/* Sign-in, setup and password recheck (markup in web.py). */
 .ds-entry .ds-brand { margin:0 0 var(--space-2); }
-.ds-entry form,.flow form { margin-top:var(--space-3); }
+.ds-entry form { margin-top:var(--space-3); }
 .ds-entry button { width:100%; }
-[hidden] { display:none!important; }
-@media(max-width:600px) {
-  .ds-top .action { font-size:var(--type-secondary); }
-  .flow button.primary { width:100%; }
-}
-.vault .heading a,.vault > p > a { text-decoration:underline; }
-.flow .risk { padding-inline-start:var(--space-3); }
 .ds-entry > .ds-card { max-width:var(--entry-width); }
-.ds-entry [role=alert] { color:var(--error); }
-.records summary strong { color:var(--ink); }
-@media (min-width:601px) {
-  .vault:has(.ds-task) { max-width:calc(var(--task-width) + 2 * var(--space-4)); }
+.ds-entry [role=alert] { margin:var(--space-3) 0 0; padding:var(--space-2) var(--space-3); color:var(--ink);
+  background:var(--error-bg); border:1px solid var(--error); border-inline-start-width:4px; border-radius:var(--radius-m); }
+
+[hidden] { display:none!important; }
+
+/* Phone: full-width main actions, room for the notch, and the picker under the title. */
+@media (max-width:600px) {
+  .ds-top { padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+  .ds-main { padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+  h1 { font-size:24px; }
+  .picker { max-width:none; flex-basis:100%; }
+  .vault > .actions .action, .empty-state .action, form button.primary, .issued .copy-row button { width:100%; }
+  .ds-card { padding:var(--space-3); }
 }
