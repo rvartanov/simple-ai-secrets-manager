@@ -49,13 +49,12 @@ Gebruik dezelfde HTTPS-API en Bearer-header. Alle verzoeken zijn POST met JSON:
 - `/api/v1/tokens/list`: stuur `{}`; geeft metadata van gewone tokens terug, nooit de tokenwaarden.
 - `/api/v1/tokens/create`: bijvoorbeeld
   `{"folders":["Automatisering"],"label":"taak","access":"read","ttl_hours":1}`.
-  Rechten zijn `read`, `write` en `read_write`; gebruik `null` voor geen vervaldatum.
+  Rechten zijn `read`, `write` en `read_write`.
   Voor alle huidige en toekomstige mappen gebruik je `"folders":"*","confirm_all":true`.
   Het 201-antwoord bevat `id` en toont de waarde `token` eenmalig.
 - `/api/v1/tokens/revoke`: stuur `{"id":"<id-van-gewoon-token>"}`.
 
-Trek beheerderstokens in op de beheerpagina. Gewone tokens die eerder met zo'n
-beheerderstoken zijn aangemaakt, worden niet automatisch ingetrokken.
+Clients van de beheer-API moeten voor `ttl_hours` een geheel getal van 1 tot en met 720 opgeven. Het agenttoken verloopt op de gevraagde eindtijd of zodra het beheerderstoken verloopt, als dat eerder is. Een ontbrekende, lege (null) of ongeldige looptijd geeft HTTP 400 met `ttl_hours_must_be_integer_1_to_720`. Via de beheerinterface kun je nog steeds expliciet tokens zonder vervaldatum en voor alle mappen uitgeven. Intrekken van een beheerderstoken trekt in één transactie ook beide soorten agenttokens in die het sinds de upgrade heeft uitgegeven. Bij oudere tokens ontbreekt de uitgever. Controleer die afzonderlijk en trek ze zo nodig in.
 
 ### Verschillende rechten per map
 

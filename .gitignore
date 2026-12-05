@@ -10,3 +10,7 @@ dist/
 *.token
 *.sqlite*
 data/
+
+# Synthetic migration inputs shipped with the source tests.
+!tests/fixtures/v2.sql
+!tests/fixtures/v2.json

@@ -1,4 +1,5 @@
 """The human login. Passwords and session tokens are never stored in clear."""
+from dataclasses import dataclass
 import hashlib
 import hmac
 import json
@@ -36,12 +37,23 @@ def derive(password,salt):
     return hashlib.scrypt(password.encode(),salt=salt,n=2**14,r=8,p=1,maxmem=40*1024*1024,dklen=32)
 
 
+@dataclass
+class Session:
+    started_at: float
+    verified_at: float
+    salt: str
+    csrf: str
+    origin: str
+    peer: str
+
+
 class Human:
     def __init__(self,directory:Path):
         self.directory=directory
         private_dir(directory)
         self.file=directory/"admin.json"
         self.sessions={}
+        self.reveals=[]
         self.attempts={}
         self.lock=threading.RLock()
 
@@ -68,41 +80,77 @@ class Human:
             raise ValueError("Admin setup is invalid")
         return obj
 
-    def start(self,name,password,source,now=None):
+    def _verify(self,obj,password,source,now,name=None):
+        times = self.attempts.setdefault(source,[])
+        if len(times) >= 6:
+            return False
+        if len(password) <= 240 and (name is None or len(name) <= 48):
+            guess = derive(password,bytes.fromhex(obj["salt"]))
+            valid_name = name is None or hmac.compare_digest(obj["name"].encode(),name.encode())
+            if hmac.compare_digest(guess,bytes.fromhex(obj["digest"])) and valid_name:
+                self.attempts.pop(source,None)
+                return True
+        times.append(now)
+        return False
+
+    def recheck(self,session,password,*,origin,peer):
+        with self.lock:
+            now = time.monotonic()
+            self.clean(now)
+            data = self.sessions.get(session)
+            if data is None or (data.origin,data.peer) != (origin,peer):
+                return False
+            obj = self.state()
+            if data.salt != obj["salt"] or not self._verify(obj,password,peer,now):
+                return False
+            data.verified_at = now
+            return True
+
+    def start(self,name,password,source,*,origin,now=None,previous=""):
         now=time.monotonic() if now is None else now
         with self.lock:
             self.clean(now)
-            times=self.attempts.setdefault(source,[])
-            if len(times)>=6 or len(self.sessions)>=80:
-                return None
-            if len(name)>48 or len(password)>240:
-                times.append(now)
+            old = self.sessions.get(previous)
+            replace = old is not None and (old.origin,old.peer) == (origin,source)
+            if len(self.sessions)>=80 and not replace:
                 return None
             obj=self.state()
-            correct_name=hmac.compare_digest(obj["name"].encode(),name.encode())
-            guess=derive(password,bytes.fromhex(obj["salt"]))
-            if not (hmac.compare_digest(guess,bytes.fromhex(obj["digest"])) and correct_name):
-                times.append(now)
+            if not self._verify(obj,password,source,now,name):
                 return None
-            self.attempts.pop(source,None)
+            if replace:
+                del self.sessions[previous]
             token=secrets.token_urlsafe(32)
-            self.sessions[token]=[now+4*3600,obj["salt"],secrets.token_urlsafe(32)]
+            self.sessions[token]=Session(now,now,obj["salt"],secrets.token_urlsafe(32),origin,source)
             return token
 
     def clean(self,now):
-        self.sessions={k:v for k,v in self.sessions.items() if v[0]>now}
+        self.sessions={k:v for k,v in self.sessions.items() if v.started_at+4*3600>now}
         self.attempts={ip:[t for t in a if t>now-180] for ip,a in self.attempts.items() if a and a[-1]>now-180}
 
-    def csrf(self,session,consume=None):
+    def csrf(self,session,*,origin,peer,consume=None):
         if not session or not SESSION.fullmatch(session):return None
         with self.lock:
             self.clean(time.monotonic())
             data=self.sessions.get(session)
-            if data is None or data[1]!=self.state()["salt"]:return None
+            if data is None or (data.origin,data.peer)!=(origin,peer) or data.salt!=self.state()["salt"]:return None
             if consume is not None:
-                if not hmac.compare_digest(consume.encode(),data[2].encode()):return None
-                data[2]=secrets.token_urlsafe(32)
-            return data[2]
+                if not hmac.compare_digest(consume.encode(),data.csrf.encode()):return None
+                data.csrf=secrets.token_urlsafe(32)
+            return data.csrf
+
+    def editor_status(self,session,*,origin,peer,reveal):
+        with self.lock:
+            data = self.sessions.get(session)
+            now = time.monotonic()
+            if (data is None or (data.origin,data.peer)!=(origin,peer)
+                    or now >= data.verified_at + 300):
+                return 401
+            if reveal:
+                self.reveals = [stamp for stamp in self.reveals if stamp > now-60]
+                if len(self.reveals) >= 12:
+                    return 429
+                self.reveals.append(now)
+            return 200
 
     def logout(self,session):
         with self.lock:

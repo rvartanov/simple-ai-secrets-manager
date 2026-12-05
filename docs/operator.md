@@ -2,9 +2,74 @@
 
 [Back to README](../README.md) · [Nederlands](operator.nl.md)
 
+## Deployment requirements
+
+Run the service under a dedicated unprivileged UID. Every agent must use a different UID from the service. A same-UID agent can access service state and credentials. Install the code, interpreter environment, dependencies and unit under root-owned paths writable only by root. Supply the matching 32-byte master key separately through the systemd `vault-master` credential and keep a separately protected, encrypted key backup. Use an operator-only browser profile. A localhost profile shared with an agent provides no isolation.
+
+The sample unit needs a site-specific systemd credential configuration such as `LoadCredential=vault-master:/etc/secrets-service/vault-master`. Keep the credential source root-owned and mode 0600, outside the state directory and its backups. The default local `master.key` is for evaluation. For an existing vault using this file, verify separate recovery with the same key before retiring the colocated copy.
+
+Before upgrading, verify isolated recovery with a consistent database backup, matching key and human login file. Supply the exact existing key for an established vault. First startup migrates schema 2 to 3. Retain the pre-upgrade copy for recovery with the old version.
+
+### Production installation and first login
+
+In a private root terminal, use a root-owned reviewed wheel directory containing the application and its dependencies. Install the sample unit from the reviewed checkout. For an existing installation, preserve its state directory and its credential source. The unit runs with `--production` and requires the matching 32-byte key before it opens state.
+
+```sh
+umask 022
+install -d -m 0755 /opt/secrets-service
+python3 -m venv /opt/secrets-service/venv
+/opt/secrets-service/venv/bin/python -m pip install --no-index --find-links=/root/reviewed-wheels simple-ai-secrets-manager==0.0.1b5
+install -m 0644 packaging/secrets-service.service /etc/systemd/system/
+install -d -m 0755 /etc/systemd/system/secrets-service.service.d
+umask 077
+install -d -m 0700 /etc/secrets-service
+```
+
+For a **new, empty vault only**, create the key with the command below. For an existing vault, provision the original key from its protected source. Keep a verified encrypted backup. For a fresh installation create the following permanent drop-in. Existing deployments can keep their equivalent credential injection.
+
+```sh
+python3 -c 'import secrets; open("/etc/secrets-service/vault-master","xb").write(secrets.token_bytes(32))'
+```
+
+`/etc/systemd/system/secrets-service.service.d/10-master.conf`
+
+```ini
+[Service]
+LoadCredential=vault-master:/etc/secrets-service/vault-master
+```
+
+Only for the first human login, create a temporary bootstrap source and drop-in under /run as root. The code appears only on your private terminal and expires after ten minutes. Keep it out of terminal recordings. DynamicUser creates the login in its own StateDirectory through the setup form.
+
+```sh
+umask 077
+python3 - <<'PYCODE'
+import json, secrets, time
+code = secrets.token_urlsafe(24)
+with open("/run/secrets-service-bootstrap.json", "x") as f:
+    json.dump({"code": code, "expires": int(time.time()) + 600}, f)
+with open("/dev/tty", "w") as tty:
+    print(code, file=tty)
+PYCODE
+install -d -m 0755 /run/systemd/system/secrets-service.service.d
+cat > /run/systemd/system/secrets-service.service.d/90-bootstrap.conf <<'UNIT'
+[Service]
+LoadCredential=bootstrap:/run/secrets-service-bootstrap.json
+UNIT
+systemctl daemon-reload
+systemctl restart secrets-service.service
+```
+
+Open `http://127.0.0.1:8888/setup` in the trusted operator profile on the service host. Submit the code and new passphrase. After success remove both temporary files, reload and restart to clear the injected copy. Sign in again. If setup expires before submission, remove the same temporary files and repeat the bootstrap. Keep the master source and permanent drop-in.
+
+```sh
+rm -f /run/systemd/system/secrets-service.service.d/90-bootstrap.conf /run/secrets-service-bootstrap.json
+systemctl daemon-reload
+systemctl restart secrets-service.service
+```
+
 ## Start and sign in
 
-Use Linux with Python 3.10+ and install the project in a virtual environment as shown in the [quick start](../README.md#quick-start). Run with a dedicated, unprivileged user when possible.
+Use Linux with Python 3.10+ and install the project in a virtual environment as shown in the [quick start](../README.md#quick-start). The commands below are for local evaluation.
 
 ```sh
 STATE="$HOME/.local/state/secrets-service"
@@ -46,12 +111,20 @@ Operators can [manage regular tokens through the API](api.md) using a separate r
 
 ### Find your way around
 
-- **Vault**: open or create a folder, then add or replace a named secret.
-- **Agent tokens**: see status, permissions and folder access, create a scoped token, or revoke one. The all-folders option is under **Advanced**.
-- **Admin tokens**: create or revoke credentials for the token-management API.
+- **Vault**: choose **Switch folder** to browse. **Add secret** creates a new name in the selected folder. To update an existing item, choose **Reveal and edit** on its row. Check the folder and name, then save or cancel. Saving returns to the masked folder list. Open the item again to read the saved value.
+- **Tokens**: open a token by name to see status, permissions and folder access, create a scoped token, or revoke one. The all-folders option is under **Advanced**.
+- **Admin**: create or revoke credentials for the token-management API.
 - **Settings**: select English or Dutch, choose a theme, or sign out.
 
 The result page shows a new token once; use **Copy token** or select the value manually.
 
-Choose **Agent tokens → Set folder permissions** to use an individual
+Choose **Tokens → Set folder permissions** to use an individual
 permission per folder, with an optional read-only default for other folders.
+
+Each human session is bound to the exact trusted origin and peer at login. HTTPS uses the host-only Secure cookie `__Host-sas_session`. Cookies on HTTP loopback are shared across ports on the same host. Another port on 127.0.0.1 can receive the cookie and a local process can present it at the vault. Keep other local services and the operator profile trusted.
+
+Opening or saving an existing value requires a password verified within the last five minutes. Confirm your password in the same session when prompted. The original four-hour deadline stays in effect. Reopen the exact item and enter the edit again. The expired draft is discarded so the service never returns it in a password form or replays it against a changed value. The service allows 12 reveal attempts per rolling minute across operator sessions. The human add form always creates a new name. An existing name returns HTTP 409. An authorized agent can still replace a value with `put`.
+
+Management API clients must supply an integer `ttl_hours` from 1 through 720. A child expires at the earlier of the requested deadline and its admin token’s expiry. Missing, null or invalid lifetimes return HTTP 400 with `ttl_hours_must_be_integer_1_to_720`. The human UI still supports explicit non-expiring and all-folder grants. Revoking an admin token also revokes both kinds of agent grants issued by it since the upgrade in one transaction. Historical grants have no recorded issuer. Review and revoke those individually when needed.
+
+The owner-private database records successful grant issuance and revocation, human secret creation, reveal and edit in the `audit` table. Rows contain Unix time, a fixed action and the actor class. They omit identifiers, names, values and bearers. This history excludes failed attempts, logins, metadata views and agent data access. Anyone with database write access can change the history. The table retains the newest 4,096 events in insertion order. Startup trims older history, and subsequent writes trim within the event transaction.

@@ -8,6 +8,8 @@ Een kleine kluis op je eigen Linux-host waarmee scripts en AI-agents tijdelijk a
 
 ## Snel beginnen
 
+Gebruik deze snelstart voor een lokale proef met fictieve waarden. Volg voor ingebruikname de [isolatie- en sleutelvereisten](docs/operator.nl.md).
+
 Vereisten: Linux, Python 3.10 of hoger en `cryptography` (wordt als afhankelijkheid geïnstalleerd). Open in een checkout van deze repository een privéterminal:
 
 ```sh

@@ -2,7 +2,14 @@
 
 [Nederlands](#nederlands)
 
-## 0.0.1 beta
+## 0.0.1-beta.6
+
+- Redesigned the operator workspace for desktop and mobile, including exact-item reveal and edit on demand.
+- Added recent-password confirmation, stricter session handling and bounded metadata-only audit history.
+- Management-issued agent tokens now require a finite lifetime; revoking their issuing admin token also revokes attributable grants. Human-issued indefinite tokens remain available.
+- Added production startup checks for a separate vault master key and documented first-time setup and recovery.
+
+## Earlier 0.0.1 beta releases
 
 - Agent tokens can use exact-folder permission overrides and an optional default.
 
@@ -17,7 +24,14 @@
 
 ## Nederlands
 
-### 0.0.1 bèta
+### 0.0.1-beta.6
+
+- Beheeromgeving vernieuwd voor desktop en telefoon; open en bewerk een geheim per item.
+- Wachtwoordbevestiging, striktere sessies en begrensde geschiedenis zonder geheime waarden.
+- Via de beheer-API uitgegeven agenttokens hebben een einddatum. Intrekking van het uitgevende beheertoken trekt de herleidbare tokens ook in. Via de menselijke interface blijven tokens zonder einddatum mogelijk.
+- Productiestart vereist een afzonderlijke hoofdsleutel; installatie en herstel zijn gedocumenteerd.
+
+### Eerdere 0.0.1-bèta's
 
 - Agenttokens kunnen verschillende rechten per map en een optioneel standaardrecht krijgen.
 

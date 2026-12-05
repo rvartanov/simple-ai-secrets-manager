@@ -48,13 +48,12 @@ Use the same HTTPS API and Bearer header. All calls are POST with JSON:
 - `/api/v1/tokens/list`: send `{}`; returns regular token metadata, never token values.
 - `/api/v1/tokens/create`: for example
   `{"folders":["Automation"],"label":"job","access":"read","ttl_hours":1}`.
-  Rights are `read`, `write` or `read_write`; use `null` for no expiration. For every
+  Rights are `read`, `write` or `read_write`. For every
   current and future folder, send `"folders":"*","confirm_all":true`. The 201 response
   contains the `id` and the one-time `token` value.
 - `/api/v1/tokens/revoke`: send `{"id":"<regular-token-id>"}`.
 
-Revoking an admin token in the human UI does not automatically revoke regular
-tokens it already created; revoke those separately if needed.
+Management API clients must supply an integer `ttl_hours` from 1 through 720. A child expires at the earlier of the requested deadline and its admin token’s expiry. Missing, null or invalid lifetimes return HTTP 400 with `ttl_hours_must_be_integer_1_to_720`. The human UI still supports explicit non-expiring and all-folder grants. Revoking an admin token also revokes both kinds of agent grants issued by it since the upgrade in one transaction. Historical grants have no recorded issuer. Review and revoke those individually when needed.
 
 ### Different permissions by folder
 

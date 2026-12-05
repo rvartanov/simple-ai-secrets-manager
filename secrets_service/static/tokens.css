@@ -16,6 +16,7 @@
   --radius-s: 6px; --radius-m: 8px; --radius: 12px; --radius-pill: 999px;
   --shadow-1: 0 1px 2px rgb(0 0 0 / .06); --shadow-2: 0 4px 16px rgb(0 0 0 / .10);
   --shadow-menu: 0 6px 20px rgb(0 0 0 / .12);
+  --entry-width: 420px; --task-width: 560px; --destination-height: 56px;
   --control: 44px; --target-min: 24px; --content: 1200px; --measure: 75ch;
   --motion: 150ms ease; --focus-ring-width: 3px; --focus-ring-offset: 3px;
 

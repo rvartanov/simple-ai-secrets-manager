@@ -8,6 +8,8 @@ A small, self-hosted vault for giving scripts and AI agents time-limited access 
 
 ## Quick start
 
+Use this quick start for local evaluation with synthetic values. For deployment, follow the [isolation and key requirements](docs/operator.md).
+
 Requirements: Linux, Python 3.10 or later, and `cryptography` (installed as a project dependency). In a checkout of this repository, use a private, interactive terminal:
 
 ```sh
