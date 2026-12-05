@@ -2,7 +2,7 @@
 
 <img src="secrets_service/static/mascot.png" width="300" alt="Secrets Service-mascotte: een groene retrogeheimagent met een sleutelbos">
 
-**Simple AI Secrets Manager · 0.0.1 bèta · [MegaVibe](https://megavibe.nl/)**
+**Simple AI Secrets Manager · 0.1.0 bèta · [MegaVibe](https://megavibe.nl/)**
 
 Een kleine kluis op je eigen Linux-host waarmee scripts en AI-agents tijdelijk alleen de benodigde geheimen kunnen gebruiken. De beheerder werkt in een browser; agents gebruiken een JSON-API. De dienst luistert standaard alleen lokaal. Namen en waarden van geheimen worden versleuteld opgeslagen.
 
