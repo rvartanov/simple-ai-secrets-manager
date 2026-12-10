@@ -269,7 +269,7 @@ def _token_form(view, csrf, folders, selected, t):
                 f'<label class="choice"><input type="checkbox" name="folders" value="{_escape(f)}"'
                 f'{" checked" if f == selected else ""}><span>{_escape(f)}</span></label>' for f in folders)
             form += (f'<fieldset><legend>{t("Tot welke mappen?")}</legend><div class="choices">{choices}</div>'
-                     f'<p class="hint">{t("Toegang erft niet naar submappen.")}</p></fieldset>')
+                     f'<p class="hint">{t("Toegang geldt ook voor submappen.")}</p></fieldset>')
         form += _access_choices(t)
     form += _duration(t, admin)
     if admin or all_folders:
@@ -297,7 +297,7 @@ def _policy_form(csrf, folders, t):
     return ('<section class="ds-card"><form method="post" action="/policy-tokens" autocomplete="off">'
             + _hidden("csrf", csrf) + _label_field(t)
             + f'<fieldset><legend>{t("Rechten per map")}</legend>'
-            f'<p class="hint">{t("Een eigen instelling gaat vóór de standaard. Toegang erft niet naar submappen.")}</p>'
+            f'<p class="hint">{t("Een eigen instelling gaat vóór de standaard en geldt ook voor submappen; de meest specifieke map wint.")}</p>'
             + "".join(rows) + '</fieldset>'
             + f'<fieldset><legend>{t("Standaard voor andere mappen")}</legend>'
             f'<label for="default-access">{t("Recht op mappen zonder eigen instelling")}</label>'

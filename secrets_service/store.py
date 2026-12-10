@@ -51,6 +51,21 @@ _ADMIN_SCHEMA = _SCHEMA[-1].replace("CREATE TABLE tokens", "CREATE TABLE IF NOT 
 _ACL_SCHEMA = _SCHEMA[-1].replace("CREATE TABLE tokens", "CREATE TABLE IF NOT EXISTS acl_tokens", 1)
 
 
+def _covers(granted, folder):
+    """A grant on a folder also holds for its subfolders (``granted/...``)."""
+    return folder == granted or folder.startswith(granted + "/")
+
+
+def _policy_access(scope, folder):
+    """Per-folder policy: the most specific folder rule that covers the folder wins,
+    otherwise the default."""
+    best = None
+    for name in scope["folders"]:
+        if _covers(name, folder) and (best is None or len(name) > len(best)):
+            best = name
+    return scope["default"] if best is None else scope["folders"][best]
+
+
 def _label(value, *, segments=False):
     if (not isinstance(value,str) or not 1 <= len(value) <= 128 or value != value.strip()
             or any(unicodedata.category(c).startswith("C") for c in value)):
@@ -529,6 +544,18 @@ class Store:
         with self._connection() as conn:
             return self._manager(conn,bearer,int(self.clock())) is not None
 
+    def can_create_folder(self,bearer,name):
+        """An admin token may create any folder. An agent token may create a subfolder
+        (``parent/child``) of an existing folder it can write to."""
+        try:
+            name = self._folder_name(name)
+        except ValueError:
+            return False
+        if self.can_manage_tokens(bearer):
+            return True
+        parent, sep, _ = name.rpartition("/")
+        return bool(sep) and self.grant(bearer,parent,"write")
+
     def grant(self,bearer,folder,required):
         if not isinstance(bearer,str) or not _TOKEN.fullmatch(bearer) or required not in ("read","write"):
             return False
@@ -549,9 +576,9 @@ class Store:
                 try:
                     scope = self._opened_scope(row,acl=acl)
                     if acl:
-                        access = scope["folders"].get(folder,scope["default"])
+                        access = _policy_access(scope,folder)
                     else:
-                        if scope!="*" and folder not in scope:
+                        if scope!="*" and not any(_covers(g,folder) for g in scope):
                             return False
                         access = row["access"]
                     if access not in ("read_write",required):

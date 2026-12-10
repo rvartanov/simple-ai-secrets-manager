@@ -285,7 +285,8 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                 return self.json(403,{"error":"api_client_required"})
             admin_action = {"/api/v1/tokens/list":"list","/api/v1/tokens/create":"create",
                             "/api/v1/tokens/revoke":"revoke"}.get(self.path)
-            if not admin_action and self.path not in ("/api/v1/get","/api/v1/put"):
+            folder_action = {"/api/v1/folders/list":"list","/api/v1/folders/create":"create"}.get(self.path)
+            if not admin_action and not folder_action and self.path not in ("/api/v1/get","/api/v1/put"):
                 return self.json(404,{"error":"not_found"})
             values=self.headers.get_all("Authorization") or []
             if len(values)!=1 or not values[0].startswith("Bearer ") or len(values[0])>128:
@@ -325,6 +326,19 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                                 raise ValueError()
                             token_id,bearer=store.issue(scope,form["label"],form["access"],form["ttl_hours"],manager=values[0][7:])
                             return self.json(201,{"id":token_id,"token":bearer})
+                        raise ValueError()
+                if folder_action:
+                    token=values[0][7:]
+                    with changes:
+                        if folder_action=="list" and not form:
+                            if not store.can_manage_tokens(token):
+                                return self.json(403,{"error":"denied"})
+                            return self.json(200,{"folders":store.folders()})
+                        if folder_action=="create" and set(form)=={"name"} and isinstance(form["name"],str):
+                            if not store.can_create_folder(token,form["name"]):
+                                return self.json(403,{"error":"denied"})
+                            store.create_folder(form["name"])
+                            return self.json(201,{"created":True})
                         raise ValueError()
                 if set(form)!=( {"folder","name"} if op=="read" else {"folder","name","value"}) or any(not isinstance(v,str) for v in form.values()):
                     raise ValueError()

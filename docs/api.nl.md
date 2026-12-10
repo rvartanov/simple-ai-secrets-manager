@@ -9,7 +9,7 @@ Gebruik een agenttoken dat de beheerder heeft uitgegeven. Beide endpoints ontvan
 | `POST /api/v1/get` | `folder`, `name` | `200 {"value":"…"}` |
 | `POST /api/v1/put` | `folder`, `name`, `value` | `200 {"saved":true}` |
 
-Map- en geheimnamen zijn onderdeel van de toegangscontrole: gebruik de exacte namen. De agent-API kan geen mappen opsommen of aanmaken en ondersteunt geen jokertekens. `put` kan een bestaande waarde vervangen. Een schrijftoken kan die waarde niet teruglezen. Gebruik bij voorkeur aparte lees- en schrijftokens, tenzij de taak beide nodig heeft.
+Map- en geheimnamen zijn onderdeel van de toegangscontrole: gebruik de exacte namen. Toegang tot een map geldt ook voor de submappen (`Map/sub`). Jokertekens worden niet ondersteund. `put` kan een bestaande waarde vervangen. Een schrijftoken kan die waarde niet teruglezen. Gebruik bij voorkeur aparte lees- en schrijftokens, tenzij de taak beide nodig heeft.
 
 ## Fictieve voorbeelden
 
@@ -34,6 +34,14 @@ Authorization: Bearer EXAMPLE-NOT-A-REAL-TOKEN
 ```
 
 Gebruik een HTTP-client die `Content-Length` instelt. Handel deze antwoorden af zonder geheimen in diagnosetekst op te nemen: ontbrekend bearer-token (401), geweigerde aanvraag (403), ontbrekend geheim (404), ongeldige aanvraag (400) en onbeschikbare kluis (503). Verlopen en ingetrokken tokens worden geweigerd.
+
+## Mappen
+
+- `POST /api/v1/folders/create` met `{"name":"Infra"}` geeft `201 {"created":true}`.
+  Een **beheertoken** mag elke map maken. Een gewoon **agenttoken** mag een submap
+  (`Map/sub`) maken van een map waarin het mag schrijven; daar heeft het dezelfde toegang.
+  Een bestaande naam geeft 400.
+- `POST /api/v1/folders/list` met `{}` (alleen beheertoken) geeft `{"folders":[…]}`.
 
 ## Tokenbeheer
 
@@ -66,7 +74,7 @@ beleidsvelden in plaats van de uniforme velden `folders` en `access`:
 ```
 
 Dit voorbeeld kan alle huidige en toekomstige mappen lezen en alleen in
-`Agent` schrijven. De regel geldt voor die exacte map, niet voor submappen.
+`Agent` en de submappen daarvan schrijven. De meest specifieke mapregel wint.
 Gebruik `default_access`: `null` zonder `confirm_all` als de standaard geen
 toegang moet zijn. Een maprecht is `read`, `write`, `read_write` of (bij een
 standaardrecht) `none`.
