@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Folder API: admin tokens can create and list folders; an agent token can create subfolders of a folder it can write to.
+- Access to a folder now also covers its subfolders (`Folder/child`); with per-folder rules the most specific folder wins. Before, grants were exact and did not reach subfolders.
+
+Nederlands: beheertokens kunnen mappen maken en opsommen; een agenttoken kan submappen maken in een map waarin het mag schrijven. Toegang tot een map geldt nu ook voor de submappen; bij regels per map wint de meest specifieke map.
+
 ## 0.1.0 beta 1
 
 - Simplified mobile vault navigation, with a folder picker and clearer add, reveal and edit actions. Agent access, administrators and inactive tokens have dedicated locations. The authorization model and encrypted storage are unchanged.

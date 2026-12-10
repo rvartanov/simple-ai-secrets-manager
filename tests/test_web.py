@@ -221,7 +221,8 @@ class Gateway(unittest.TestCase):
             self.store.put(folder,"fixture","dummy")
             self.assertEqual(api("get",{"folder":folder,"name":"fixture"},grant["token"])[0],200)
             result=api("put",{"folder":folder,"name":"fixture","value":"synthetic"},grant["token"])[0]
-            self.assertEqual(result,200 if folder=="Claude" else 403)
+            # A folder rule also covers its subfolders (Claude/Other), not unrelated folders.
+            self.assertEqual(result,200 if folder in ("Claude","Claude/Other") else 403)
         self.assertEqual(api("get",{"folder":"Grok","name":"fixture"},grant["token"])[0],403)
         listing=json.loads(api("tokens/list",{})[2])["tokens"][0]
         self.assertEqual(listing["permissions"],base["permissions"])
@@ -230,6 +231,31 @@ class Gateway(unittest.TestCase):
         self.assertEqual(api("get",{"folder":"Claude","name":"fixture"},grant["token"])[0],403)
         _,untouched=self.store.issue("Grok","legacy","write",1)
         self.assertTrue(self.store.grant(untouched,"Grok","write"))
+
+    def test_folder_api_admin_creates_and_agent_creates_own_subfolders(self):
+        import json
+        _,admin=self.store.issue_admin("operator",1)
+        def api(path,body,token=admin):
+            return self.request("/api/v1/"+path,json.dumps(body),
+                    {"Content-Type":"application/json","Authorization":"Bearer "+token})
+        self.assertEqual(api("folders/create",{"name":"Infra"})[0],201)
+        self.assertEqual(api("folders/create",{"name":"Mail"})[0],201)
+        self.assertEqual(api("folders/create",{"name":"Infra"})[0],400)
+        self.assertEqual(api("folders/create",{"name":"*"})[0],403)
+        self.assertEqual(api("folders/create",{"name":"x","extra":1})[0],400)
+        self.assertEqual(json.loads(api("folders/list",{})[2])["folders"],["Infra","Mail"])
+        _,agent=self.store.issue(["Infra"],"infra writer","read_write",1)
+        _,reader=self.store.issue(["Infra"],"infra reader","read",1)
+        self.assertEqual(api("folders/list",{},agent)[0],403)
+        self.assertEqual(api("folders/create",{"name":"Top"},agent)[0],403)
+        self.assertEqual(api("folders/create",{"name":"Mail/sub"},agent)[0],403)
+        self.assertEqual(api("folders/create",{"name":"Infra/dns"},reader)[0],403)
+        self.assertEqual(api("folders/create",{"name":"Infra/dns"},agent)[0],201)
+        self.assertEqual(api("folders/create",{"name":"Infra/dns/old"},agent)[0],201)
+        self.assertEqual(api("put",{"folder":"Infra/dns","name":"k","value":"synthetic"},agent)[0],200)
+        self.assertEqual(api("get",{"folder":"Infra/dns","name":"k"},reader)[0],200)
+        self.assertEqual(api("put",{"folder":"Mail","name":"k","value":"synthetic"},agent)[0],403)
+        self.assertEqual(api("folders/create",{"name":"Infra/dns"},"sas_"+"A"*43)[0],403)
 
     def test_folder_permissions_from_human_form(self):
         self.human.initialize("operator","example-long-passphrase")
@@ -393,7 +419,7 @@ class Gateway(unittest.TestCase):
         bearer = re.search(r'sas_[A-Za-z0-9_-]{43}',page)[0]
         self.assertTrue(self.store.grant(bearer,"Claude","write"))
         self.assertTrue(self.store.grant(bearer,"Claude/Child","read"))
-        self.assertFalse(self.store.grant(bearer,"Claude/Child","write"))
+        self.assertTrue(self.store.grant(bearer,"Claude/Child","write"))
         self.assertEqual(post("/revoke",id=self.store.tokens()[0]["id"])[0],200)
         self.assertFalse(self.store.grant(bearer,"Claude","read"))
         code,headers,_ = post("/appearance",lang="nl",theme="dark")

@@ -73,17 +73,19 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(other.can_manage_tokens(manager))
         self.assertTrue(all(row["revoked"] for row in other.tokens()))
 
-    def test_exact_case_sensitive_scope_with_no_inheritance(self):
+    def test_exact_case_sensitive_scope_inherited_by_subfolders_only(self):
         folders = ["Agents","Agents/special","Other","agents"]
         for folder in folders:
             self.store.create_folder(folder)
             self.store.put(folder,"API_TOKEN","secret-in-"+folder)
         _,token = self.store.issue("Agents","fixture worker","read",24)
         self.assertTrue(self.store.grant(token,"Agents","read"))
-        for other in ("Agents/special","Other","agents","missing"):
+        self.assertTrue(self.store.grant(token,"Agents/special","read"))
+        self.store.create_folder("Agentsx")
+        for other in ("Agentsx","Other","agents","missing"):
             with self.subTest(other=other):self.assertFalse(self.store.grant(token,other,"read"))
         self.assertFalse(self.store.grant(token,"Agents","write"))
-        self.assertEqual(self.store.folders(),sorted(folders))
+        self.assertEqual(self.store.folders(),sorted(folders+["Agentsx"]))
         self.assertEqual(self.store.names("Agents"),["API_TOKEN"])
 
     def test_read_write_expiry_and_revocation(self):
@@ -183,10 +185,10 @@ class StoreTests(unittest.TestCase):
         all_id,all_token=self.store.issue("*","global fixture","read_write",1)
         self.store.create_folder("Future")
         self.assertTrue(self.store.grant(single,"Agents","read"))
-        for folder in ("Agents","Other"):
+        for folder in ("Agents","Agents/special","Other"):
             self.assertTrue(self.store.grant(many,folder,"write"))
             self.assertFalse(self.store.grant(many,folder,"read"))
-        for folder in ("Agents/special","agents","Future"):
+        for folder in ("agents","Future"):
             self.assertFalse(self.store.grant(many,folder,"write"))
         for folder in ("Agents","Agents/special","Other","agents","Future"):
             self.assertTrue(self.store.grant(all_token,folder,"read"))

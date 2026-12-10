@@ -9,7 +9,7 @@ Use an agent token issued by the human operator. Both endpoints take JSON over H
 | `POST /api/v1/get` | `folder`, `name` | `200 {"value":"…"}` |
 | `POST /api/v1/put` | `folder`, `name`, `value` | `200 {"saved":true}` |
 
-Folders and names are authorization-sensitive: use their exact names and do not expect discovery, wildcard folders or folder creation over the agent API. `put` can replace an existing value. A write-only token cannot read it back; prefer separate read and write tokens unless the job needs both.
+Folders and names are authorization-sensitive: use their exact names. Access to a folder also covers its subfolders (`Folder/child`). Wildcards are not supported. `put` can replace an existing value. A write-only token cannot read it back; prefer separate read and write tokens unless the job needs both.
 
 ## Synthetic examples
 
@@ -34,6 +34,14 @@ Authorization: Bearer EXAMPLE-NOT-A-REAL-TOKEN
 ```
 
 Use an HTTP client that sets `Content-Length`. Handle a missing bearer token (401), denied request (403), missing secret (404), invalid request (400) and unavailable vault (503) without including any secret in diagnostic output. Expired and revoked tokens are denied.
+
+## Folders
+
+- `POST /api/v1/folders/create` with `{"name":"Infra"}` returns `201 {"created":true}`.
+  An **admin token** may create any folder. A regular **agent token** may create a
+  subfolder (`Parent/child`) of a folder it can write to; it gets the same access there.
+  An existing name gives 400.
+- `POST /api/v1/folders/list` with `{}` (admin token only) returns `{"folders":[…]}`.
 
 ## Token administration
 
@@ -65,6 +73,6 @@ uniform `folders` and `access` fields:
 ```
 
 This example can read every current and future folder but can write only to
-`Agent`. Folder overrides are exact: they do not carry to subfolders. Set
+`Agent` and its subfolders. The most specific folder rule wins. Set
 `default_access` to `null` and omit `confirm_all` to grant no access by default.
 Overrides accept `read`, `write`, `read_write` and (with a default) `none`.
