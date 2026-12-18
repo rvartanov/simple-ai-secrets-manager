@@ -172,7 +172,11 @@ def search_query(value):
     if (not 1 <= len(value) <= _MAX_QUERY
             or any(unicodedata.category(c).startswith("C") for c in value)):
         raise ValueError("Invalid search.")
-    return value.casefold()
+    return _fold(value)
+
+
+def _fold(value):
+    return unicodedata.normalize("NFC",value).casefold()
 
 
 class DuplicateEntry(ValueError):
@@ -620,28 +624,28 @@ class Store:
         slash. Names are decrypted in memory for this call only. Returns
         ``(folders, items, truncated)``: matching folder names and ``(folder, name)`` pairs.
         """
-        needle = search_query(query)
         with self._connection() as conn:
-            folder_rows = [(r["idx"],self._open(b"folder-name",r["idx"],r["name"]).decode("utf-8"))
-                           for r in conn.execute("SELECT idx,name FROM folders")]
-            if bearer is None:
-                visible, items_allowed = folder_rows, True
-            elif self._manager(conn,bearer,int(self.clock())) is not None:
-                visible, items_allowed = folder_rows, False
-            else:
-                rights = self._agent_access(conn,bearer)
-                if rights is None:
-                    raise PermissionError()
-                visible = [(idx,name) for idx,name in folder_rows if rights(name) in ("read","read_write")]
-                items_allowed = True
-            folders = sorted(name for _,name in visible if needle in name.casefold())
+            # Authenticate before any work on the query or the names.
+            rights, items_allowed = None, True
+            if bearer is not None:
+                if self._manager(conn,bearer,int(self.clock())) is not None:
+                    items_allowed = False
+                else:
+                    rights = self._agent_access(conn,bearer)
+                    if rights is None:
+                        raise PermissionError()
+            needle = search_query(query)
+            visible = [(r["idx"],name) for r in conn.execute("SELECT idx,name FROM folders")
+                       if (name := self._open(b"folder-name",r["idx"],r["name"]).decode("utf-8"))
+                       and (rights is None or rights(name) in ("read","read_write"))]
+            folders = sorted(name for _,name in visible if needle in _fold(name))
             items = []
             if items_allowed:
                 for idx,folder in visible:
                     for r in conn.execute("SELECT idx,name FROM entries WHERE folder_idx=?",(idx,)):
                         name = self._open(b"entry-name",idx+r["idx"],r["name"]).decode("utf-8")
                         path = f"{folder}/{name}" if "/" in needle else name
-                        if needle in path.casefold():
+                        if needle in _fold(path):
                             items.append((folder,name))
             items.sort(key=lambda pair:(pair[0].casefold(),pair[1].casefold(),pair))
             return folders[:limit], items[:limit], len(folders)>limit or len(items)>limit

@@ -44,7 +44,8 @@ van de naam; met een `/` in de zoekterm zoek je op `map/naam`. Waarden worden no
 doorzocht of teruggegeven. Een agenttoken ziet alleen mappen die het mag **lezen** (en de
 submappen); een map met alleen schrijfrecht geeft niets. Een beheertoken krijgt alleen
 passende mapnamen. De zoekterm is 1 tot 128 tekens; je krijgt hooguit 200 mappen en 200
-geheimen, met `truncated` als er meer zijn. Zoek zo de exacte naam op en lees de waarde
+geheimen, met `truncated` als er meer zijn. Elk leestoken kan zo alle namen in zijn mappen opvragen (bijvoorbeeld
+`{"query":"/"}`), ook tokens die vóór dit endpoint zijn uitgegeven. Zoek zo de exacte naam op en lees de waarde
 daarna met `/api/v1/get`.
 
 ## Mappen

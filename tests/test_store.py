@@ -354,7 +354,7 @@ class SearchTests(unittest.TestCase):
         self.assertTrue(more)
 
     def test_tokens_see_only_readable_folders(self):
-        _, reader = self.store.issue(["Ai"], "reader", "read", 1)
+        reader_id, reader = self.store.issue(["Ai"], "reader", "read", 1)
         _, writer = self.store.issue(["Mail"], "writer", "write", 1)
         _, policy = self.store.issue_policy({"Ai/archive": "none"}, "read", "policy", 1)
         _, admin = self.store.issue_admin("admin", 1)
@@ -369,7 +369,24 @@ class SearchTests(unittest.TestCase):
         for bad in ("sas_" + "A" * 43, "not-a-token", ""):
             with self.subTest(bad=bad), self.assertRaises(PermissionError):
                 self.store.search("cloud", bearer=bad)
-        token_id = self.store.tokens()[-1]["id"]
-        self.store.revoke(token_id)
+        self.assertEqual(self.store.search("archive/old", bearer=reader)[1], [("Ai/archive", "old cloud key")])
+        self.assertEqual(self.store.search("mail/", bearer=reader), ([], [], False))
+        with self.assertRaises(PermissionError):
+            self.store.search("", bearer="sas_" + "A" * 43)
+        _, closed = self.store.issue_policy({"Ai": "read"}, None, "closed", 1)
+        self.assertEqual(self.store.search("cloud", bearer=closed)[1],
+                         [("Ai", "Cloud Example"), ("Ai", "Cloud Example#note"), ("Ai/archive", "old cloud key")])
+        self.assertEqual(self.store.search("smtp", bearer=closed), ([], [], False))
+        self.assertFalse(self.store.grant(writer, "Mail", "read"))
+        self.assertTrue(self.store.grant(writer, "Mail", "write"))
+        self.store.revoke(reader_id)
+        with self.assertRaises(PermissionError):
+            self.store.search("cloud", bearer=reader)
+
+    def test_expired_token_and_unicode_forms(self):
+        _, reader = self.store.issue(["Ai"], "reader", "read", 1)
+        self.store.put("Ai", "caf\u00e9", "synthetic")
+        self.assertEqual(self.store.search("CAFE\u0301")[1], [("Ai", "caf\u00e9")])
+        self.store.clock = lambda: 1850000000 + 7200
         with self.assertRaises(PermissionError):
             self.store.search("cloud", bearer=reader)

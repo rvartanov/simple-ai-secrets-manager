@@ -43,7 +43,8 @@ It matches folder and item names, case-insensitively, as a substring; put a `/` 
 query to match `folder/name`. It never searches or returns values. An agent token sees
 only folders it may **read** (and their subfolders); a write-only folder gives nothing.
 An admin token gets matching folder names only. The query is 1 to 128 characters; at most
-200 folders and 200 items come back, with `truncated` set when there are more. Use it to
+200 folders and 200 items come back, with `truncated` set when there are more. Every read token can list all names in its folders this way (for example
+`{"query":"/"}`), including tokens issued before this endpoint existed. Use it to
 find the exact name, then read the value with `/api/v1/get`.
 
 ## Folders

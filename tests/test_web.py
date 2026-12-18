@@ -453,6 +453,7 @@ class Gateway(unittest.TestCase):
         self.assertEqual(api({"query":"cloud","folder":"Ai"})[0],400)
         self.assertEqual(api({"query":1})[0],400)
         self.assertEqual(api({"query":"cloud"},"sas_"+"A"*43)[0],403)
+        self.assertEqual(api({"query":""},"sas_"+"A"*43)[0],403)
         self.assertEqual(api({"query":"cloud"},Origin=self.origin)[0],403)
 
     def test_operator_search_page_lists_names_never_values(self):
@@ -473,6 +474,9 @@ class Gateway(unittest.TestCase):
         self.assertIn("Nothing found",page)
         self.assertNotIn("Cloud",page)
         self.assertEqual(self.request("/?view=search",headers=cookie)[0],200)
+        page = self.request("/?view=search&q=%22%3E%3Cscript%3E",headers=cookie)[2]
+        self.assertIn('value="&quot;&gt;&lt;script&gt;"',page)
+        self.assertNotIn("<script>",page)
         self.assertEqual(self.request("/?view=search&q="+"x"*129,headers=cookie)[0],400)
         self.assertIn('id="vault-search"',self.request("/",headers=cookie)[2])
         self.assertEqual(self.request("/?view=search&q=cloud")[0],303)
