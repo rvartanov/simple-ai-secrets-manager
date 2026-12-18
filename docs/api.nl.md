@@ -35,6 +35,18 @@ Authorization: Bearer EXAMPLE-NOT-A-REAL-TOKEN
 
 Gebruik een HTTP-client die `Content-Length` instelt. Handel deze antwoorden af zonder geheimen in diagnosetekst op te nemen: ontbrekend bearer-token (401), geweigerde aanvraag (403), ontbrekend geheim (404), ongeldige aanvraag (400) en onbeschikbare kluis (503). Verlopen en ingetrokken tokens worden geweigerd.
 
+## Namen zoeken
+
+`POST /api/v1/search` met `{"query":"cloud"}` geeft
+`200 {"folders":[…],"items":[{"folder":"Ai","name":"Cloud Example"}],"truncated":false}`.
+Het zoekt in namen van mappen en geheimen, zonder op hoofdletters te letten, op een deel
+van de naam; met een `/` in de zoekterm zoek je op `map/naam`. Waarden worden nooit
+doorzocht of teruggegeven. Een agenttoken ziet alleen mappen die het mag **lezen** (en de
+submappen); een map met alleen schrijfrecht geeft niets. Een beheertoken krijgt alleen
+passende mapnamen. De zoekterm is 1 tot 128 tekens; je krijgt hooguit 200 mappen en 200
+geheimen, met `truncated` als er meer zijn. Zoek zo de exacte naam op en lees de waarde
+daarna met `/api/v1/get`.
+
 ## Mappen
 
 - `POST /api/v1/folders/create` met `{"name":"Infra"}` geeft `201 {"created":true}`.

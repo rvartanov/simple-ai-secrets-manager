@@ -314,3 +314,62 @@ class StoreTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class SearchTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store = Store(Path(temp.name)/"vault", clock=lambda: 1850000000)
+        for folder in ("Ai", "Ai/archive", "Mail", "Infra"):
+            self.store.create_folder(folder)
+        self.store.put("Ai", "Cloud Example", "synthetic-needle-value")
+        self.store.put("Ai", "Cloud Example#note", "synthetic note text")
+        self.store.put("Ai/archive", "old cloud key", "synthetic")
+        self.store.put("Mail", "smtp", "synthetic")
+        self.store.put("Infra", "dns", "synthetic")
+
+    def test_operator_search_matches_names_case_insensitively_never_values(self):
+        folders, items, more = self.store.search("CLOUD")
+        self.assertEqual(folders, [])
+        self.assertEqual(items, [("Ai", "Cloud Example"), ("Ai", "Cloud Example#note"),
+                                 ("Ai/archive", "old cloud key")])
+        self.assertFalse(more)
+        self.assertEqual(self.store.search("needle"), ([], [], False))
+        self.assertEqual(self.store.search("note text"), ([], [], False))
+        self.assertEqual(self.store.search("ai")[0], ["Ai", "Ai/archive", "Mail"])
+        self.assertEqual(self.store.search("archive/old")[1], [("Ai/archive", "old cloud key")])
+
+    def test_query_bounds(self):
+        for bad in ("", "   ", "x" * 129, "a\x00b", None, 3):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.store.search(bad)
+        self.assertEqual(self.store.search("  smtp  ")[1], [("Mail", "smtp")])
+
+    def test_limit_marks_truncation(self):
+        for i in range(5):
+            self.store.put("Infra", f"key-{i}", "synthetic")
+        _, items, more = self.store.search("key", limit=3)
+        self.assertEqual(len(items), 3)
+        self.assertTrue(more)
+
+    def test_tokens_see_only_readable_folders(self):
+        _, reader = self.store.issue(["Ai"], "reader", "read", 1)
+        _, writer = self.store.issue(["Mail"], "writer", "write", 1)
+        _, policy = self.store.issue_policy({"Ai/archive": "none"}, "read", "policy", 1)
+        _, admin = self.store.issue_admin("admin", 1)
+        self.assertEqual(self.store.search("cloud", bearer=reader)[1],
+                         [("Ai", "Cloud Example"), ("Ai", "Cloud Example#note"), ("Ai/archive", "old cloud key")])
+        self.assertEqual(self.store.search("i", bearer=reader)[0], ["Ai", "Ai/archive"])
+        self.assertEqual(self.store.search("smtp", bearer=writer), ([], [], False))
+        self.assertEqual(self.store.search("cloud", bearer=policy)[1],
+                         [("Ai", "Cloud Example"), ("Ai", "Cloud Example#note")])
+        self.assertEqual(self.store.search("cloud", bearer=admin), ([], [], False))
+        self.assertEqual(self.store.search("a", bearer=admin)[0], ["Ai", "Ai/archive", "Infra", "Mail"])
+        for bad in ("sas_" + "A" * 43, "not-a-token", ""):
+            with self.subTest(bad=bad), self.assertRaises(PermissionError):
+                self.store.search("cloud", bearer=bad)
+        token_id = self.store.tokens()[-1]["id"]
+        self.store.revoke(token_id)
+        with self.assertRaises(PermissionError):
+            self.store.search("cloud", bearer=reader)

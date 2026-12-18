@@ -111,7 +111,7 @@ Beheerders kunnen [gewone tokens via de API beheren](api.nl.md) met een apart, i
 
 ### Wegwijs in de interface
 
-- **Kluis**: kies **Andere map** om te bladeren. Met **Geheim toevoegen** maak je een nieuwe naam in de geselecteerde map. Kies **Tonen en bewerken** bij het gewenste geheim om een bestaande waarde te wijzigen. Controleer de map en naam en kies opslaan of annuleren. Na opslaan zie je de lijst weer. Open het geheim opnieuw om de opgeslagen waarde te lezen.
+- **Kluis**: typ een deel van de naam van een map of geheim bij **Zoeken** om het in alle mappen te vinden; alleen namen worden doorzocht, nooit waarden. Kies **Andere map** om te bladeren. Met **Geheim toevoegen** maak je een nieuwe naam in de geselecteerde map. Kies **Tonen en bewerken** bij het gewenste geheim om een bestaande waarde te wijzigen. Controleer de map en naam en kies opslaan of annuleren. Na opslaan zie je de lijst weer. Open het geheim opnieuw om de opgeslagen waarde te lezen.
 - **Tokens**: open een token op naam en bekijk status, rechten en mappen, maak een token aan of trek het in. Onder **Geavanceerd** staat de optie voor alle mappen.
 - **Beheer**: maak of trek tokens in voor de tokenbeheer-API.
 - **Instellingen**: kies Nederlands of Engels, wijzig het thema of log uit.

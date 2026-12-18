@@ -19,7 +19,7 @@ from urllib.parse import parse_qs,urlsplit
 
 from . import DISPLAY_VERSION
 from .auth import Human, read_private
-from .store import DuplicateEntry, InvalidChildLifetime, Store
+from .store import DuplicateEntry, InvalidChildLifetime, Store, search_query
 from .ui import VIEWS, render, route
 from .web_strings import text as translate
 
@@ -235,14 +235,14 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             if any(len(v)!=1 for k,v in raw.items() if k not in list_fields):raise ValueError()
             return {k:v if k in list_fields else v[0] for k,v in raw.items()}
 
-        def overview(self,csrf,selected="",notice="",issued=None,status=200,view="vault"):
+        def overview(self,csrf,selected="",notice="",issued=None,status=200,view="vault",search=None):
             folders=store.folders() if view in ("vault","add","new","all","policy") else []
             if not selected and folders and view=="vault": selected=folders[0]
             self.response(status,render(csrf,folders,selected,store.names(selected) if view=="vault" and selected in folders else [],
                                         store.tokens() if view=="agents" else [],
                                         admin_tokens=store.tokens(admin=True) if view=="admins" else [],
                                         notice=translate(notice,self.language()),issued=issued,lang=self.language(),
-                                        view=view,theme=self.theme(),error=status >= 400))
+                                        view=view,theme=self.theme(),error=status >= 400,search=search))
 
         def saved(self, folder):
             return self.response(303, b"", "text/plain", {"Location":route("vault", folder) + "&saved=1"})
@@ -276,6 +276,16 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
                     return self.response(404,"Not found.","text/plain; charset=utf-8")
                 notice = "Geheim opgeslagen." if args.get("saved") == ["1"] and view=="vault" else ""
                 if args.get("saved") == ["1"] and view == "settings": notice = "Instellingen opgeslagen."
+                if view=="search":
+                    query=args.get("q",[""])[0]
+                    if not query.strip():
+                        return self.overview(csrf,view=view)
+                    try:
+                        search_query(query)
+                    except ValueError:
+                        return self.overview(csrf,notice="Zoekterm ongeldig. Gebruik 1 tot 128 tekens.",status=400,
+                                             view=view,search=("",[],[],False))
+                    return self.overview(csrf,view=view,search=(query.strip(),*store.search(query)))
                 return self.overview(csrf,args.get("folder",[""])[0],notice,view=view)
             except (ValueError,TypeError,KeyError,OSError,sqlite3.Error):
                 return self.response(503,self.login_page("De kluis is tijdelijk niet beschikbaar."))
@@ -286,7 +296,7 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             admin_action = {"/api/v1/tokens/list":"list","/api/v1/tokens/create":"create",
                             "/api/v1/tokens/revoke":"revoke"}.get(self.path)
             folder_action = {"/api/v1/folders/list":"list","/api/v1/folders/create":"create"}.get(self.path)
-            if not admin_action and not folder_action and self.path not in ("/api/v1/get","/api/v1/put"):
+            if not admin_action and not folder_action and self.path not in ("/api/v1/get","/api/v1/put","/api/v1/search"):
                 return self.json(404,{"error":"not_found"})
             values=self.headers.get_all("Authorization") or []
             if len(values)!=1 or not values[0].startswith("Bearer ") or len(values[0])>128:
@@ -294,6 +304,12 @@ def handler(store,human,port,serve_host="",device_file=None,bootstrap=None,priva
             op="read" if self.path.endswith("/get") else "write"
             try:
                 form=self.read_form("application/json",131_072)
+                if self.path=="/api/v1/search":
+                    if set(form)!={"query"} or not isinstance(form["query"],str):
+                        raise ValueError()
+                    folders,items,more=store.search(form["query"],bearer=values[0][7:])
+                    return self.json(200,{"folders":folders,"items":[{"folder":f,"name":n} for f,n in items],
+                                          "truncated":more})
                 if admin_action:
                     with changes:
                         if not store.can_manage_tokens(values[0][7:]):

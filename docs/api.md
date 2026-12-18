@@ -35,6 +35,17 @@ Authorization: Bearer EXAMPLE-NOT-A-REAL-TOKEN
 
 Use an HTTP client that sets `Content-Length`. Handle a missing bearer token (401), denied request (403), missing secret (404), invalid request (400) and unavailable vault (503) without including any secret in diagnostic output. Expired and revoked tokens are denied.
 
+## Search names
+
+`POST /api/v1/search` with `{"query":"cloud"}` returns
+`200 {"folders":[…],"items":[{"folder":"Ai","name":"Cloud Example"}],"truncated":false}`.
+It matches folder and item names, case-insensitively, as a substring; put a `/` in the
+query to match `folder/name`. It never searches or returns values. An agent token sees
+only folders it may **read** (and their subfolders); a write-only folder gives nothing.
+An admin token gets matching folder names only. The query is 1 to 128 characters; at most
+200 folders and 200 items come back, with `truncated` set when there are more. Use it to
+find the exact name, then read the value with `/api/v1/get`.
+
 ## Folders
 
 - `POST /api/v1/folders/create` with `{"name":"Infra"}` returns `201 {"created":true}`.

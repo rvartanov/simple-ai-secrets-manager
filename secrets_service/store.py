@@ -160,6 +160,21 @@ def _db_file(fd):
             os.close(out)
 
 
+SEARCH_LIMIT = 200
+_MAX_QUERY = 128
+
+
+def search_query(value):
+    """A search term: 1 to 128 characters, no control characters; compared case-insensitively."""
+    if not isinstance(value,str):
+        raise ValueError("Invalid search.")  # noqa: TRY004 - the API answers 400 for any bad input
+    value = value.strip()
+    if (not 1 <= len(value) <= _MAX_QUERY
+            or any(unicodedata.category(c).startswith("C") for c in value)):
+        raise ValueError("Invalid search.")
+    return value.casefold()
+
+
 class DuplicateEntry(ValueError):
     pass
 
@@ -556,35 +571,77 @@ class Store:
         parent, sep, _ = name.rpartition("/")
         return bool(sep) and self.grant(bearer,parent,"write")
 
+    def _agent_access(self,conn,bearer):
+        """The rights function of a live, authentic agent token, or ``None``."""
+        if not isinstance(bearer,str) or not _TOKEN.fullmatch(bearer):
+            return None
+        digest = hashlib.sha256(bearer.encode("ascii")).digest()
+        for table,acl in (("tokens",False),("acl_tokens",True)):
+            row = conn.execute(f"""SELECT * FROM {table} WHERE bearer_hash=?
+                               AND (expires_at=? OR expires_at>?) AND revoked_at IS NULL""",
+                               (digest,_NEVER_EXPIRES,int(self.clock()))).fetchone()
+            if not row:
+                continue
+            if not self._token_valid(row,acl=acl):
+                return None
+            try:
+                scope = self._opened_scope(row,acl=acl)
+            except ValueError:
+                return None
+            if acl:
+                return lambda folder: _policy_access(scope,folder)
+            access = row["access"]
+            return lambda folder: access if scope=="*" or any(_covers(g,folder) for g in scope) else None
+        return None
+
     def grant(self,bearer,folder,required):
-        if not isinstance(bearer,str) or not _TOKEN.fullmatch(bearer) or required not in ("read","write"):
+        if required not in ("read","write"):
             return False
         try:
             idx = self._folder_index(folder)
         except ValueError:
             return False
-        digest = hashlib.sha256(bearer.encode("ascii")).digest()
         with self._connection() as conn:
-            for table,acl in (("tokens",False),("acl_tokens",True)):
-                row = conn.execute(f"""SELECT * FROM {table} WHERE bearer_hash=?
-                                   AND (expires_at=? OR expires_at>?) AND revoked_at IS NULL""",
-                                   (digest,_NEVER_EXPIRES,int(self.clock()))).fetchone()
-                if not row:
-                    continue
-                if not self._token_valid(row,acl=acl):
-                    return False
-                try:
-                    scope = self._opened_scope(row,acl=acl)
-                    if acl:
-                        access = _policy_access(scope,folder)
-                    else:
-                        if scope!="*" and not any(_covers(g,folder) for g in scope):
-                            return False
-                        access = row["access"]
-                    if access not in ("read_write",required):
-                        return False
-                    self._existing(conn,idx)
-                except (ValueError,KeyError):
-                    return False
-                return True
-            return False
+            rights = self._agent_access(conn,bearer)
+            if rights is None or rights(folder) not in ("read_write",required):
+                return False
+            try:
+                self._existing(conn,idx)
+            except KeyError:
+                return False
+            return True
+
+    def search(self,query,*,bearer=None,limit=SEARCH_LIMIT):
+        """Case-insensitive substring search over folder and item names, never values.
+
+        Without ``bearer`` (the signed-in operator) every folder counts. With an agent
+        token only folders it may read count; with an admin token only folder names
+        match. An item matches on its name, or on ``folder/name`` when the query holds a
+        slash. Names are decrypted in memory for this call only. Returns
+        ``(folders, items, truncated)``: matching folder names and ``(folder, name)`` pairs.
+        """
+        needle = search_query(query)
+        with self._connection() as conn:
+            folder_rows = [(r["idx"],self._open(b"folder-name",r["idx"],r["name"]).decode("utf-8"))
+                           for r in conn.execute("SELECT idx,name FROM folders")]
+            if bearer is None:
+                visible, items_allowed = folder_rows, True
+            elif self._manager(conn,bearer,int(self.clock())) is not None:
+                visible, items_allowed = folder_rows, False
+            else:
+                rights = self._agent_access(conn,bearer)
+                if rights is None:
+                    raise PermissionError()
+                visible = [(idx,name) for idx,name in folder_rows if rights(name) in ("read","read_write")]
+                items_allowed = True
+            folders = sorted(name for _,name in visible if needle in name.casefold())
+            items = []
+            if items_allowed:
+                for idx,folder in visible:
+                    for r in conn.execute("SELECT idx,name FROM entries WHERE folder_idx=?",(idx,)):
+                        name = self._open(b"entry-name",idx+r["idx"],r["name"]).decode("utf-8")
+                        path = f"{folder}/{name}" if "/" in needle else name
+                        if needle in path.casefold():
+                            items.append((folder,name))
+            items.sort(key=lambda pair:(pair[0].casefold(),pair[1].casefold(),pair))
+            return folders[:limit], items[:limit], len(folders)>limit or len(items)>limit

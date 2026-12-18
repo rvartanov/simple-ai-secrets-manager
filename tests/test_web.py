@@ -430,6 +430,53 @@ class Gateway(unittest.TestCase):
         page = self.request(headers["Location"],headers=applied)[2]
         self.assertIn('lang="nl" data-theme="dark"',page)
         self.assertIn("Instellingen opgeslagen.",page)
+    def test_search_api_returns_names_only_within_readable_folders(self):
+        import json
+        for folder in ("Ai","Mail"):
+            self.store.create_folder(folder)
+        self.store.put("Ai","Cloud Example","synthetic-needle-value")
+        self.store.put("Mail","cloud relay","synthetic")
+        _,reader=self.store.issue(["Ai"],"reader","read",1)
+        _,admin=self.store.issue_admin("operator",1)
+        def api(body,token=reader,**extra):
+            return self.request("/api/v1/search",json.dumps(body),
+                    {"Content-Type":"application/json","Authorization":"Bearer "+token,**extra})
+        code,_,raw=api({"query":"cloud"})
+        self.assertEqual(code,200)
+        self.assertEqual(json.loads(raw),{"folders":[],"items":[{"folder":"Ai","name":"Cloud Example"}],"truncated":False})
+        self.assertNotIn("needle",raw)
+        self.assertEqual(json.loads(api({"query":"needle"})[2])["items"],[])
+        self.assertEqual(json.loads(api({"query":"cloud"},admin)[2]),{"folders":[],"items":[],"truncated":False})
+        self.assertEqual(json.loads(api({"query":"a"},admin)[2])["folders"],["Ai","Mail"])
+        self.assertEqual(api({"query":""})[0],400)
+        self.assertEqual(api({"query":"x"*129})[0],400)
+        self.assertEqual(api({"query":"cloud","folder":"Ai"})[0],400)
+        self.assertEqual(api({"query":1})[0],400)
+        self.assertEqual(api({"query":"cloud"},"sas_"+"A"*43)[0],403)
+        self.assertEqual(api({"query":"cloud"},Origin=self.origin)[0],403)
+
+    def test_operator_search_page_lists_names_never_values(self):
+        self.human.initialize("operator","example-long-passphrase")
+        session = self.human.start("operator","example-long-passphrase","loopback",origin=self.origin)
+        cookie = {"Cookie":"sas_session="+session+"; sas_lang=en"}
+        for folder in ("Ai","Ai/archive"):
+            self.store.create_folder(folder)
+        self.store.put("Ai","Cloud <Example>","synthetic-needle-value")
+        self.store.put("Ai/archive","old cloud","synthetic")
+        code,_,page = self.request("/?view=search&q=cloud",headers=cookie)
+        self.assertEqual(code,200)
+        self.assertIn("Cloud &lt;Example&gt;",page)
+        self.assertIn("old cloud",page)
+        self.assertIn('value="cloud"',page)
+        self.assertNotIn("needle",page)
+        page = self.request("/?view=search&q=needle",headers=cookie)[2]
+        self.assertIn("Nothing found",page)
+        self.assertNotIn("Cloud",page)
+        self.assertEqual(self.request("/?view=search",headers=cookie)[0],200)
+        self.assertEqual(self.request("/?view=search&q="+"x"*129,headers=cookie)[0],400)
+        self.assertIn('id="vault-search"',self.request("/",headers=cookie)[2])
+        self.assertEqual(self.request("/?view=search&q=cloud")[0],303)
+
     def test_gateway_session_boundary(self):
         devices = Path(self.temp.name)/"devices"
         devices.touch(mode=0o600)

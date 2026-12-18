@@ -1,5 +1,6 @@
 """Small web/authentication text catalog; always return an explicit EN/NL label."""
 EN={
+ "Zoekterm ongeldig. Gebruik 1 tot 128 tekens.":"Invalid search. Use 1 to 128 characters.",
  "Wachtwoord bevestigen":"Confirm password",
  "Controleer je wachtwoord of probeer straks opnieuw.":"Check your password or try again shortly.",
  "Bevestig je wachtwoord en open het geheim opnieuw. Een niet-opgeslagen wijziging vervalt.":"Confirm your password, then reopen the secret. Any unsaved edit is discarded.",

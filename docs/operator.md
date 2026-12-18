@@ -111,7 +111,7 @@ Operators can [manage regular tokens through the API](api.md) using a separate r
 
 ### Find your way around
 
-- **Vault**: choose **Switch folder** to browse. **Add secret** creates a new name in the selected folder. To update an existing item, choose **Reveal and edit** on its row. Check the folder and name, then save or cancel. Saving returns to the masked folder list. Open the item again to read the saved value.
+- **Vault**: type part of a folder or secret name in **Search** to find it across all folders; only names are searched, never values. Choose **Switch folder** to browse. **Add secret** creates a new name in the selected folder. To update an existing item, choose **Reveal and edit** on its row. Check the folder and name, then save or cancel. Saving returns to the masked folder list. Open the item again to read the saved value.
 - **Tokens**: open a token by name to see status, permissions and folder access, create a scoped token, or revoke one. The all-folders option is under **Advanced**.
 - **Admin**: create or revoke credentials for the token-management API.
 - **Settings**: select English or Dutch, choose a theme, or sign out.
