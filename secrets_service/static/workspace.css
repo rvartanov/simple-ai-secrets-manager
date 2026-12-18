@@ -131,3 +131,10 @@ details.ds-card > summary { margin:calc(-1 * var(--space-1)) 0; }
   .vault > .actions .action, .empty-state .action, form button.primary, .issued .copy-row button { width:100%; }
   .ds-card { padding:var(--space-3); }
 }
+
+/* Search by name: a field with its button, results as rows with the folder underneath. */
+.search { margin:0 0 var(--space-3); }
+.ds-card > .search { margin:0; }
+.picker-row input { flex:1; min-width:0; }
+.secret-name .sub { display:block; font-family:var(--font-body); font-weight:400; }
+.rows > li > a { display:block; padding:var(--space-2) 0; overflow-wrap:anywhere; }

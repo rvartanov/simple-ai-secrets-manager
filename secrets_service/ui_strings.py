@@ -176,4 +176,10 @@ EN.update({
     "1 tot 720 uur (30 dagen). Korter is veiliger.": "1 to 720 hours (30 days). Shorter is safer.",
     "Tot welke mappen?": "Which folders?",
     "Geavanceerd: toegang tot alle mappen": "Advanced: access to all folders",
+    "Zoeken": "Search",
+    "Zoek op naam van map of geheim": "Search by folder or secret name",
+    "Alleen namen worden doorzocht, nooit waarden.": "Only names are searched, never values.",
+    "Niets gevonden voor {query}.": "Nothing found for {query}.",
+    "Probeer een deel van de naam, bijvoorbeeld één woord.": "Try part of the name, for example one word.",
+    "Alleen de eerste resultaten staan hier. Maak je zoekterm preciezer.": "Only the first results are shown. Make your search more specific.",
 })

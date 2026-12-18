@@ -7,17 +7,17 @@ from urllib.parse import urlencode
 from .ui_strings import EN
 
 
-VIEWS = ("vault", "add", "agents", "new", "all", "policy", "admins", "admin-new", "settings")
+VIEWS = ("vault", "search", "add", "agents", "new", "all", "policy", "admins", "admin-new", "settings")
 
 # Three destinations (a bottom bar on a phone). Admin tokens sit under Settings, apart from
 # the everyday vault and agent-access work.
 DESTINATIONS = (("vault", "Kluis"), ("agents", "Agenttoegang"), ("settings", "Instellingen"))
-SECTION = {"vault": "vault", "add": "vault", "edit": "vault",
+SECTION = {"vault": "vault", "search": "vault", "add": "vault", "edit": "vault",
            "agents": "agents", "new": "agents", "all": "agents", "policy": "agents",
            "settings": "settings", "admins": "settings", "admin-new": "settings"}
-PARENT = {"add": "vault", "edit": "vault", "new": "agents", "all": "agents", "policy": "agents",
+PARENT = {"search": "vault", "add": "vault", "edit": "vault", "new": "agents", "all": "agents", "policy": "agents",
           "admins": "settings", "admin-new": "admins"}
-TITLES = {"vault": "Kluis", "add": "Geheim toevoegen", "edit": "Geheim bewerken",
+TITLES = {"vault": "Kluis", "search": "Zoeken", "add": "Geheim toevoegen", "edit": "Geheim bewerken",
           "agents": "Toegang voor agents", "new": "Agenttoken maken", "all": "Token voor alle mappen maken",
           "policy": "Rechten per map", "admins": "Beheerderstokens", "admin-new": "Beheerderstoken maken",
           "settings": "Instellingen"}
@@ -95,6 +95,50 @@ def _picker(folders, selected, t):
             f'<button type="submit">{t("Openen")}</button></div></form>')
 
 
+def _search_form(t, query=""):
+    """A plain GET search over names. Values are never searched."""
+    return ('<form class="search" method="get" action="/" role="search">' + _hidden("view", "search")
+            + f'<label for="vault-search">{t("Zoek op naam van map of geheim")}</label>'
+            '<div class="picker-row"><input id="vault-search" name="q" type="search" maxlength="128" '
+            f'value="{_escape(query)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" '
+            'enterkeyhint="search" aria-describedby="vault-search-hint">'
+            f'<button type="submit">{t("Zoeken")}</button></div>'
+            f'<p class="hint" id="vault-search-hint">{t("Alleen namen worden doorzocht, nooit waarden.")}</p></form>')
+
+
+def _reveal(csrf, folder, name, t):
+    return ('<form method="post" action="/secrets/reveal">' + _hidden("csrf", csrf)
+            + _hidden("folder", folder) + _hidden("name", name)
+            + f'<button type="submit" aria-label="{t("{name} tonen en bewerken", name=name)}">'
+            f'{t("Tonen en bewerken")}</button></form>')
+
+
+def _search(csrf, search, t):
+    query, folders, items, truncated = search
+    body = _search_form(t, query)
+    if not query:
+        return f'<section class="ds-card">{body}</section>'
+    if not folders and not items:
+        return (f'<section class="ds-card">{body}</section><section class="ds-card empty-state" role="status">'
+                f'<h2>{t("Niets gevonden voor {query}.", query=query)}</h2>'
+                f'<p>{t("Probeer een deel van de naam, bijvoorbeeld één woord.")}</p></section>')
+    out = f'<section class="ds-card">{body}</section>'
+    if folders:
+        links = "".join(f'<li><a href="{_escape(route("vault", f))}">{_escape(f)}</a></li>' for f in folders)
+        out += (f'<section class="ds-card" aria-labelledby="found-folders"><h2 id="found-folders">'
+                f'{t("Mappen")} ({len(folders)})</h2><ul class="rows">{links}</ul></section>')
+    if items:
+        rows = "".join(
+            f'<li class="secret-row"><span class="secret-name">{_escape(name)}'
+            f'<a class="sub" href="{_escape(route("vault", folder))}">{_escape(folder)}</a></span>'
+            + _reveal(csrf, folder, name, t) + '</li>' for folder, name in items)
+        out += (f'<section class="ds-card" aria-labelledby="found-items"><h2 id="found-items">'
+                f'{t("Geheimen")} ({len(items)})</h2><ul class="rows">{rows}</ul></section>')
+    if truncated:
+        out += f'<p class="hint" role="status">{t("Alleen de eerste resultaten staan hier. Maak je zoekterm preciezer.")}</p>'
+    return out
+
+
 def _vault(csrf, folders, selected, names, t):
     creation = (
         '<form method="post" action="/folders" autocomplete="off">' + _hidden("csrf", csrf)
@@ -116,10 +160,7 @@ def _vault(csrf, folders, selected, names, t):
     if names:
         rows = "".join(
             f'<li class="secret-row"><span class="secret-name">{_escape(name)}</span>'
-            '<form method="post" action="/secrets/reveal">' + _hidden("csrf", csrf)
-            + _hidden("folder", selected) + _hidden("name", name)
-            + f'<button type="submit" aria-label="{t("{name} tonen en bewerken", name=name)}">'
-              f'{t("Tonen en bewerken")}</button></form></li>' for name in names)
+            + _reveal(csrf, selected, name, t) + '</li>' for name in names)
         secrets = (_actions(add) + '<section class="ds-card" aria-labelledby="secrets-heading">'
                    f'<h2 id="secrets-heading">{t("Geheimen")} ({len(names)})</h2>'
                    f'<p class="hint">{t("Alleen namen worden getoond. Open een geheim om de waarde te zien of te wijzigen.")}</p>'
@@ -329,7 +370,7 @@ def _settings(csrf, lang, theme, t):
 
 
 def render(csrf, folders, selected, names, tokens, notice="", issued=None, lang="nl",
-           admin_tokens=(), view="vault", theme="system", editor=None, error=False):
+           admin_tokens=(), view="vault", theme="system", editor=None, error=False, search=None):
     lang = lang if lang in ("nl", "en") else "en"
     view = view if view in VIEWS else "vault"
 
@@ -372,7 +413,9 @@ def render(csrf, folders, selected, names, tokens, notice="", issued=None, lang=
                + (_picker(folders, selected, t) if view == "vault" else "") + '</div>')
 
     if view == "vault":
-        body = _vault(csrf, folders, selected, names, t)
+        body = (_search_form(t) if folders else "") + _vault(csrf, folders, selected, names, t)
+    elif view == "search":
+        body = _search(csrf, search or ("", [], [], False), t)
     elif view in ("edit", "add"):
         body = (_secret_form(csrf, selected, t, editor) if folder_ok else
                 f'<p class="notice error" role="alert">{t("Map niet beschikbaar.")}</p>'
